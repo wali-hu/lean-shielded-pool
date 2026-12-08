@@ -13,6 +13,13 @@ rev = "490190a5da8e195a93a172203863c15a6e5abf7f"
 [[lean_lib]]
 name = "Pool"
 
-# The Phase 3 vault warm-up: its frozen theorem statements (over lean-svm's machine state).
+# The Phase 3 vault warm-up: its frozen statements, the program, and their proofs (over lean-svm's machine state).
 [[lean_lib]]
 name = "Vault"
+
+# Written by scripts/prove-bytecode.sh (lsk prove's steps): a build as a Lean definition, and the theorem that it
+# refines its source's entrypoint. Not a default target.
+[[lean_lib]]
+name = "Proof"
+globs = ["Proof.+"]
+moreLeanArgs = ["--tstack=1048576"]
