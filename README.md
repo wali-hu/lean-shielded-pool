@@ -5,8 +5,8 @@ written in **Lean 4**, with its safety properties stated, and being proven, in L
 It is a small proof of concept of the idea that a privacy pool like Helius Privacy Rings could be rebuilt in Lean.
 
 > **Work in progress. Not audited. Not for real funds.**
-> The vault warm-up is proven (V1–V3, and its build refines its source). The pool's statements are frozen; its
-> proofs come next.
+> The vault warm-up is proven (V1–V3, and its build refines its source). The pool's model is proven (P1–P4 and
+> their non-vacuity); the on-chain pool program and its refinement proof come next.
 
 ## Status
 
@@ -15,14 +15,14 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
-| 4. Shielded pool | next |
+| 4. Shielded pool | in progress: **P1–P4 proven on the model** (with non-vacuity); program next |
 | 5. Adversarial review | planned |
 | 6. Demo | planned |
 
-## What will be proven, and what is assumed
+## What is proven, and what is assumed
 
-**Pool properties** (`Pool/Spec.lean`). Each holds for *any* proof system plugged in as the verifier; no curve
-appears in the model or the theorems:
+**Pool properties** (`Pool/Spec.lean`), **proven on the model** in `Pool/Theorems.lean`. Each holds for *any*
+proof system plugged in as the verifier; no curve appears in the model or the theorems:
 
 * **P1** A nullifier is never used twice.
 * **P2** The pool as a whole never pays out more than was deposited, even if the proof system is broken.
@@ -62,7 +62,8 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
 ## Build
 
 ```sh
-lake build                       # checks the spec and the proofs (expected: `sorry` warnings in Pool/Theorems.lean only)
+lake build                       # checks the spec and every proof (no `sorry`)
+scripts/check-axioms.sh          # P1–P4 and their non-vacuity use only Lean's three standard axioms
 scripts/check-frozen.sh          # fails if any frozen theorem statement changed
 scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
@@ -76,12 +77,12 @@ scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so an
 | `Pool/Spec.lean` | properties P1–P4 and assumptions A1–A2 |
 | `Pool/Buggy.lean` | one deliberately buggy rule set per property |
 | `Pool/Examples.lean` | concrete examples and non-vacuity obligations |
-| `Pool/Theorems.lean` | the theorems to prove |
+| `Pool/Theorems.lean` | proofs of P1–P4 and of the non-vacuity obligations |
 | `Vault/Spec.lean` | the vault warm-up's properties |
 | `Vault/Program.lean` | the vault program (init, withdraw) |
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
 | `Proof/` | the vault's build as Lean, and the proof that it refines the source (generated) |
-| `tests/`, `scripts/` | validator tests; freeze check, bytecode proof and test runners |
+| `tests/`, `scripts/` | validator tests; freeze and axiom checks, bytecode proof and test runners |
 | `docs/` | research notes, spec, bytecode-prover results |
 
 ## License

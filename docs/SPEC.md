@@ -1,7 +1,8 @@
 # SPEC: lean-shielded-pool
 
 Status: **FROZEN 2026-12-08** (approved by the owner, with V3, the canonical-input clarification and the deposit
-hardening). `lake build` type-checks every statement (only the expected `sorry` warnings).
+hardening). `lake build` type-checks every statement. Phase 4a (2026-12-09): P1–P4 and all eight non-vacuity
+obligations are proven, no `sorry`, only the three standard axioms (`scripts/check-axioms.sh`).
 `scripts/check-frozen.sh` fails if any frozen statement changes. Hashes are in `scripts/frozen.sha256`, which may only
 be regenerated after a new owner approval. §4.3 (refinement R) is **not** frozen yet: it gets its own approval round.
 
@@ -13,7 +14,7 @@ The Lean files are the source of truth. This document explains them.
 | [`Pool/Spec.lean`](../Pool/Spec.lean) | properties P1–P4 and assumptions A1–A2 |
 | [`Pool/Buggy.lean`](../Pool/Buggy.lean) | one buggy rule set per property |
 | [`Pool/Examples.lean`](../Pool/Examples.lean) | concrete configuration, toy verifiers, non-vacuity obligations |
-| [`Pool/Theorems.lean`](../Pool/Theorems.lean) | **the theorem list** (`sorry` now, proofs in Phase 4) |
+| [`Pool/Theorems.lean`](../Pool/Theorems.lean) | **the theorem list**, proven (Phase 4a) |
 | [`Vault/Spec.lean`](../Vault/Spec.lean) | Phase 3 vault: V1, V2, V3 and their non-vacuity obligations |
 
 ---
