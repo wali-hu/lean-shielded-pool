@@ -491,7 +491,7 @@ Cost: measured 74,523 CU for 2 public inputs (Foundation, LiteSVM); each extra i
 Recipient binding: the Foundation's `poseidon` example splits a 32-byte address into two public inputs, each the
 16 bytes in the low half of a 32-byte big-endian scalar (`address_halves`). We use the same split (SPEC §4.4).
 
-### 9.6 lean-svm fork plan (not started)
+### 9.6 lean-svm fork plan (done in Phase 4c step 1; results in §9.8)
 
 Goal: lean-svm can compile and model `sol_curve_group_op` and `sol_curve_pairing_map`, no new axiom.
 
@@ -522,10 +522,56 @@ Goal: lean-svm can compile and model `sol_curve_group_op` and `sol_curve_pairing
 
 ### 9.7 Still to confirm (in Phase 4 work, not here)
 
-* That the local `solana-test-validator` 4.4.2 activates the SIMD-0388 feature by default.
+* ~~That the local `solana-test-validator` 4.4.2 activates the SIMD-0388 feature by default.~~ **Confirmed** (§9.8).
 * Whether `sol_curve_group_op` MUL itself rejects scalars `≥ r` (the Foundation checks in the program anyway; we do
-  too, as part of `verify`).
-* The Lake override in step 5 of §9.6.
+  too, as part of `verify`). Still open; it does not matter for us since the program refuses them first.
+* ~~The Lake override in step 5 of §9.6.~~ **Confirmed** (§9.8): no lsk fork needed.
+
+### 9.8 Fork results (Phase 4c step 1, 2026-12-09)
+
+**Lake override.** A root `[[require]] name = "lean-svm"` overrides the lean-svm lsk inherits: tested on a scratch
+project requiring lsk plus a marked fork (the fork's marker constant evaluated); in our manifest lean-svm is now one
+entry, `inherited: false`, URL the fork. lsk is unchanged.
+
+**Fork:** https://github.com/wali-hu/lean-svm, branch `bls12-381-syscalls`, off `0b534f9`, pinned in `lakefile.toml`
+at `47a3379`. Changes, `LeanSVM/Runtime.lean` and `LeanSVM/Compiler/Lower.lean` only:
+
+* `Curve` constants (ids `0x84`/`4` pairing, `0x85`/`5` G1, `0x86`/`6` G2; ops ADD 0, SUB 1, MUL 2; sizes 96 / 192 /
+  32 / 576; at most 8 pairs).
+* `opaque curveGroupOpFn : UInt64 → UInt64 → ByteArray → ByteArray → Option ByteArray` and
+  `opaque curvePairingFn : UInt64 → ByteArray → ByteArray → Option ByteArray`, as planned.
+* `sysCurveGroupOp`, `sysCurvePairingMap` (`@[noinline]`) and the `curveGroupOp` / `curvePairingMap` wrappers,
+  following Agave 4.4.2 (`SyscallCurveGroupOps`, `SyscallCurvePairingMap`): a valid call reads its inputs and returns
+  `0` with the result written at `outPtr`, or `1` with nothing written; an unknown op on a BLS12-381 id, or a pairing
+  id other than `BLS12_381_LE`/`_BE`, aborts (Agave `Err(InvalidAttribute)`, an `.err` in the model). More than 8
+  pairs returns `1`. Modelled as abort although Agave would run them: the curve25519 ids (not used by us; no proof
+  can rely on them succeeding). A result of the wrong length from the opaque function counts as `1`.
+* Theorems `sysCurveGroupOp_spec`, `sysCurvePairingMap_spec`: the abort cases; the exact result as a function of the
+  opaque function on the bytes read; frame (on `.ok rc s'` only `[outPtr, outPtr + len)` may change, every
+  non-`mem` field is unchanged, `rc ≠ 0 → s' = s`; on `.err` nothing changes). Plus `writeBytes_only_mem`.
+  `#print axioms`: `propext, Classical.choice, Quot.sound` only.
+* Lowering: both to 5-register `.syscall` with the Agave names; listed as fallible (like `sol_invoke_signed_c`) and
+  as syscalls in `containsSyscall`.
+* A finding: `opaque` without a value gets a compiled default that ignores some arguments, so Lean's compiler
+  dropped `leftPtr` and emitted `sysCurveGroupOp._redArg`, which the lowering does not match ("dynamic closure call"
+  at build). Fix: each opaque gets an explicit native stand-in that uses every argument (`curveGroupOpNative`,
+  `curvePairingNative`); proofs don't see it (the constant stays opaque), sBPF builds don't run it.
+
+**Validator.** `solana-test-validator` 4.4.2: `b1sgUiJ3qu7hYm3tNDyyqZNQd6gLGJmJppnLNa93PCQ` (SIMD-0388) and
+`FuS3FPfJDKSNot99ECLXtp3rueq36hMNStJkPJwWodLh` (SIMD-0137, abort on invalid curve id) are **active since epoch 0**.
+
+**Smoke program** `Smoke/Groth16.lean` (7,224-byte ELF, 3,088-byte stack frame, no heap): the Foundation's 2-input
+key compiled in as `storeU64` immediates, the steps of the Foundation `lib.rs` (inputs `< r`, `L` by MUL then ADD,
+4-pair pairing, compare with the `Gt` identity). `scripts/test-smoke.sh` (7/7 pass):
+
+| Case | Result | CU (program; tx total − 150 for the compute-budget ix) |
+|---|---|---|
+| Foundation vector (inputs 15, 8) | accepted | **74,729** (Foundation, LiteSVM: 74,523) |
+| input 8 → 9 | rejected, pairing check (`Custom 4`) | 74,628 |
+| `A` instead of `−A` in the proof | rejected, pairing check (`Custom 4`) | 74,628 |
+| last byte of `−A.y` flipped (off the curve) | rejected, the pairing syscall returns 1 (`Custom 3`) | 74,596 |
+| input `= r`, and `8 + r` | refused before any curve call (`Custom 2`) | 562 |
+| wrong length | refused (`Custom 1`) | – |
 
 ---
 

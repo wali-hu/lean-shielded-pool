@@ -55,9 +55,13 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
 ## Toolchain
 
 * [Lean Solana Kit (lsk)](https://github.com/MidTermDev/lean-solana-kit) v0.2.0, on
-  [lean-svm](https://github.com/aeyakovenko/lean-svm) (Lean 4 → sBPF v3 compiler).
+  [lean-svm](https://github.com/aeyakovenko/lean-svm) (Lean 4 → sBPF v3 compiler) through our fork
+  [wali-hu/lean-svm](https://github.com/wali-hu/lean-svm/tree/bls12-381-syscalls) (branch `bls12-381-syscalls`,
+  pinned by commit in `lakefile.toml`): lsk's pin `0b534f9` plus the BLS12-381 syscalls `sol_curve_group_op` and
+  `sol_curve_pairing_map`, modelled as opaque byte functions with frame theorems (no new axiom).
 * Lean 4.36.0 through [elan](https://github.com/leanprover/elan).
-* Planned verifier: Groth16 over **BLS12-381** through Solana's curve syscalls (SIMD-0388). No BN254, after the
+* Verifier: Groth16 over **BLS12-381** through Solana's curve syscalls (SIMD-0388); checked end to end by a small
+  Lean program on the Solana Foundation's test vector (`Smoke/Groth16.lean`, ~74.7k CU). No BN254, after the
   December 2026 warning about BN254's security. The pool's theorems don't depend on this choice.
 * Tests run against `solana-test-validator` (Agave 4.4.2), no mocks; Node 24, `@solana/web3.js` 1.98.4 (pinned).
 
@@ -70,11 +74,13 @@ lake build 2>&1 | tee build.log && scripts/check-sorry.sh build.log   # no `sorr
 scripts/check-frozen.sh          # fails if any frozen theorem statement changed
 scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
+lake exe lean-svm build Smoke.Groth16 Smoke.Groth16.entrypoint -o build/groth16_smoke.so && scripts/test-smoke.sh
+                                 # BLS12-381 Groth16 check through the forked syscalls, on solana-test-validator
 ```
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on every push and pull request to `main`: `lake build`,
 the `sorry` check, `check-frozen.sh` and `check-axioms.sh`. **Not in CI** (too heavy; run locally before a release):
-bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test-validator` tests (`test-vault.sh`).
+bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test-validator` tests (`test-vault.sh`, `test-smoke.sh`).
 
 ## Layout
 
@@ -89,6 +95,7 @@ bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test
 | `Vault/Spec.lean` | the vault warm-up's properties |
 | `Vault/Program.lean` | the vault program (init, withdraw) |
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
+| `Smoke/Groth16.lean` | a tiny BLS12-381 Groth16 verifier (Foundation test vector), the fork's check on the validator |
 | `Proof/` | the vault's build as Lean, and the proof that it refines the source (generated) |
 | `tests/`, `scripts/` | validator tests; freeze, axiom and `sorry` checks, bytecode proof and test runners |
 | `.github/workflows/` | CI |
