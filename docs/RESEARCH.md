@@ -578,6 +578,40 @@ key compiled in as `storeU64` immediates, the steps of the Foundation `lib.rs` (
 | input `= r`, and `8 + r` | refused before any curve call (`Custom 2`) | 562 |
 | wrong length | refused (`Custom 1`) | – |
 
+### 9.9 Circuit results (Phase 4c step 2, 2026-12-09)
+
+Crate `circuit/` (Rust 1.96.0 via `rust-toolchain.toml`): arkworks 0.5 pinned exactly in `Cargo.toml` (`=0.5.0`;
+`ark-relations`, `ark-snark` `=0.5.1`), all transitive versions in `Cargo.lock`, the same ark versions as the
+Foundation's lockfile at `afbb92d`. Rules CR0–CR7 (SPEC §4.7) are `circuit/tests/rules.rs`, written before the code
+(first run: does not compile, nothing implemented); now 13/13 pass (`cargo test --locked`, ~4 s of proving).
+
+* **CR0 toolchain:** the Foundation's vector (proof, inputs and 960-byte key) reproduced **byte for byte** from their
+  circuit and seed (`circuit/src/foundation.rs`).
+* **CR1 Poseidon:** `find_poseidon_ark_and_mds::<Fr>(255, 2, 8, 57, 0)` + `PoseidonConfig::new(8, 57, 5, …, 2, 1)`;
+  arkworks' sponge (absorb `a, b`, squeeze 1) equals `poseidonperm_x5_255_3([0, a, b])[1]`: `H(1, 2)` matches the
+  reference vector `0x51f3…ddc4`.
+* **Circuit:** 756 constraints, 751 witness variables, 12 public inputs. One-hot index bits (sum 1); `com = H(1, x)`,
+  `com ≠ 0` (inverse), `Σ bₖ·slotₖ = com`; `depositCount − i − 1` in 3 bits (so `i < depositCount`); `nf = H(2, x)`
+  equals the public nullifier; each recipient half decomposed into 128 bits (range `< 2¹²⁸`, and bound).
+* **Must-fail tests** (each: constraints unsatisfied *and* no proof from that witness verifies): commitment not in
+  the list, wrong secret, `i ≥ depositCount` (with `slot[i]` really `com(x)`), empty slot (incl. `depositCount = 8`
+  over a zero slot), wrong nullifier (`+1`, another note's), recipient half `≥ 2¹²⁸`; and an honest proof checked
+  with another nullifier or recipient (one half changed is enough) does not verify.
+* **Mutation check** (each constraint deleted in turn): membership, `i < depositCount`, `nf`, and recipient range
+  are each caught by their own test. Deleting the one-hot sum or `com ≠ 0` is caught only by the committed-vector
+  test: exploiting either needs a Poseidon preimage of 0 or a sum of two commitments equal to a third, which an
+  honest witness generator cannot build. They stay as defence in depth. Recipient binding without the range check
+  still holds, because ark-groth16 binds every public input in the QAP.
+* **CR7 output:** `cargo run --bin export` writes `circuit/vectors/withdraw.json` (demo key 1,920 bytes, proof 384,
+  inputs 12 × 32; 3 deposits, withdraw note 1) and generates `Smoke/Withdraw.lean`, a Lean verifier with that key
+  compiled in (a test checks both files are current). **Demo setup from a public seed: anyone can forge proofs for
+  this key** (T5).
+* **On the validator** (`scripts/test-smoke.sh`, 13/13 with step 1's): the real proof is **accepted at 123,629 CU**
+  (program only; 25,544-byte ELF, 2,952-byte stack frame); the same proof with another recipient, nullifier,
+  commitment list (a later deposit) or deposit count is rejected by the pairing; a nullifier `= r` is refused first.
+  MUL by a zero scalar (5 empty slots) works. The 12-input unrolled entrypoint needs `maxHeartbeats 2000000` to
+  compile.
+
 ---
 
 ## 7. Sources
