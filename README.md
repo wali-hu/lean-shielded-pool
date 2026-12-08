@@ -26,7 +26,7 @@ appears in the model or the theorems:
 * **P1** A nullifier is never used twice.
 * **P2** The pool as a whole never pays out more than was deposited, even if the proof system is broken.
 * **P3** Only a proof the verifier accepts, for exactly the current commitments, nullifier and recipient, can withdraw.
-* **P4** Every withdrawal is backed by its own, really deposited note (so nobody can take someone else's deposit).
+* **P4** Every withdrawal is backed by its own, really deposited note (so nobody can take someone else's deposit, given A1/A2).
 
 **Vault warm-up** (`Vault/Spec.lean`): V1 funds are conserved by withdraw, V2 init touches no lamports, V3 only the
 stored owner can withdraw.
