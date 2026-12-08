@@ -5,7 +5,8 @@ written in **Lean 4**, with its safety properties stated, and being proven, in L
 It is a small proof of concept of the idea that a privacy pool like Helius Privacy Rings could be rebuilt in Lean.
 
 > **Work in progress. Not audited. Not for real funds.**
-> No theorem is proven yet: the statements are written and frozen, the proofs come next.
+> The vault warm-up is proven (V1–V3, and its build refines its source). The pool's statements are frozen; its
+> proofs come next.
 
 ## Status
 
@@ -13,8 +14,8 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 |---|---|
 | 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
-| 3. Vault warm-up (funds conserved, owner-only withdraw) | next |
-| 4. Shielded pool | planned |
+| 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
+| 4. Shielded pool | next |
 | 5. Adversarial review | planned |
 | 6. Demo | planned |
 
@@ -28,8 +29,11 @@ appears in the model or the theorems:
 * **P3** Only a proof the verifier accepts, for exactly the current commitments, nullifier and recipient, can withdraw.
 * **P4** Every withdrawal is backed by its own, really deposited note (so nobody can take someone else's deposit, given A1/A2).
 
-**Vault warm-up** (`Vault/Spec.lean`): V1 funds are conserved by withdraw, V2 init touches no lamports, V3 only the
-stored owner can withdraw.
+**Vault warm-up** (`Vault/Spec.lean`), **proven** in `Vault/Theorems.lean` for the real handlers: V1 funds are
+conserved by withdraw, V2 init touches no lamports, V3 only the stored owner can withdraw. Each has a concrete
+witness, and a buggy handler for which it is proven false. The compiled program (`build/vault.so`, sBPF v3) is proven
+to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`; see
+[docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md) for what that covers), and tested on `solana-test-validator`.
 
 **Assumed, not proven:**
 
@@ -53,13 +57,15 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
 * Lean 4.36.0 through [elan](https://github.com/leanprover/elan).
 * Planned verifier: Groth16 over **BLS12-381** through Solana's curve syscalls (SIMD-0388). No BN254, after the
   December 2026 warning about BN254's security. The pool's theorems don't depend on this choice.
-* Tests run against `solana-test-validator`, no mocks.
+* Tests run against `solana-test-validator` (Agave 4.4.2), no mocks; Node 24, `@solana/web3.js` 1.98.4 (pinned).
 
 ## Build
 
 ```sh
-lake build                 # type-checks the spec (expected: `sorry` warnings only, until the proofs land)
-scripts/check-frozen.sh    # fails if any frozen theorem statement changed
+lake build                       # checks the spec and the proofs (expected: `sorry` warnings in Pool/Theorems.lean only)
+scripts/check-frozen.sh          # fails if any frozen theorem statement changed
+scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
+(cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
 ```
 
 ## Layout
@@ -72,6 +78,10 @@ scripts/check-frozen.sh    # fails if any frozen theorem statement changed
 | `Pool/Examples.lean` | concrete examples and non-vacuity obligations |
 | `Pool/Theorems.lean` | the theorems to prove |
 | `Vault/Spec.lean` | the vault warm-up's properties |
+| `Vault/Program.lean` | the vault program (init, withdraw) |
+| `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
+| `Proof/` | the vault's build as Lean, and the proof that it refines the source (generated) |
+| `tests/`, `scripts/` | validator tests; freeze check, bytecode proof and test runners |
 | `docs/` | research notes, spec, bytecode-prover results |
 
 ## License
