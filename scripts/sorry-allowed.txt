@@ -1,0 +1,3 @@
+# `sorry` allowed by the owner, per file: "<path> <count>". Every other `sorry` fails scripts/check-sorry.sh (and CI).
+# A line may only be added or removed with the owner's approval for the current phase.
+# (none)

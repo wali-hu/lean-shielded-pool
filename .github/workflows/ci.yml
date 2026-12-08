@@ -1,0 +1,66 @@
+# Checks the Lean spec and proofs on every push and pull request to main.
+# Not run here (too heavy for CI; run locally, see README): bytecode proving (scripts/prove-bytecode.sh) and the
+# solana-test-validator tests (scripts/test-vault.sh).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LEAN_NUM_THREADS: "1"
+      ELAN_VERSION: v4.5.0
+      ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install elan (pinned, checksum verified)
+        run: |
+          curl -sSfL -o elan.tar.gz \
+            "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ELAN_SHA256}  elan.tar.gz" | sha256sum -c -
+          tar xzf elan.tar.gz
+          ./elan-init -y --default-toolchain none
+          rm -f elan.tar.gz elan-init
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Lean toolchain and lake packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.elan/toolchains
+            .lake
+          key: lean-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}
+
+      - name: Install the pinned Lean toolchain (lean-toolchain)
+        run: |
+          elan toolchain install "$(cat lean-toolchain)"
+          lean --version
+
+      - name: lake build
+        run: lake build 2>&1 | tee build.log
+
+      - name: No sorry beyond the allowed list
+        run: scripts/check-sorry.sh build.log
+
+      - name: Frozen statements unchanged
+        run: scripts/check-frozen.sh
+
+      - name: Only the three standard axioms
+        run: scripts/check-axioms.sh

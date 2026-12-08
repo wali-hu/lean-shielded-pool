@@ -1,5 +1,7 @@
 # lean-shielded-pool
 
+[![CI](https://github.com/wali-hu/lean-shielded-pool/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wali-hu/lean-shielded-pool/actions/workflows/ci.yml)
+
 A minimal Solana shielded pool (deposit a commitment, withdraw with a nullifier and a zero-knowledge proof),
 written in **Lean 4**, with its safety properties stated, and being proven, in Lean.
 It is a small proof of concept of the idea that a privacy pool like Helius Privacy Rings could be rebuilt in Lean.
@@ -64,10 +66,15 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
 ```sh
 lake build                       # checks the spec and every proof (no `sorry`)
 scripts/check-axioms.sh          # P1–P4 and their non-vacuity use only Lean's three standard axioms
+lake build 2>&1 | tee build.log && scripts/check-sorry.sh build.log   # no `sorry` beyond scripts/sorry-allowed.txt
 scripts/check-frozen.sh          # fails if any frozen theorem statement changed
 scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
 ```
+
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on every push and pull request to `main`: `lake build`,
+the `sorry` check, `check-frozen.sh` and `check-axioms.sh`. **Not in CI** (too heavy; run locally before a release):
+bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test-validator` tests (`test-vault.sh`).
 
 ## Layout
 
@@ -82,7 +89,8 @@ scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so an
 | `Vault/Program.lean` | the vault program (init, withdraw) |
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
 | `Proof/` | the vault's build as Lean, and the proof that it refines the source (generated) |
-| `tests/`, `scripts/` | validator tests; freeze and axiom checks, bytecode proof and test runners |
+| `tests/`, `scripts/` | validator tests; freeze, axiom and `sorry` checks, bytecode proof and test runners |
+| `.github/workflows/` | CI |
 | `docs/` | research notes, spec, bytecode-prover results |
 
 ## License
