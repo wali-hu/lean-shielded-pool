@@ -388,6 +388,145 @@ the verifier as a Lean parameter.**
 * Fallback unchanged: the verifier as a separate program reached by CPI (for example the Solana Foundation's
   BLS12-381 example). Theorems unchanged.
 
+## 9. Addendum (2026-12-09): circuit toolchain, exact byte format, lean-svm fork plan
+
+Read for this section (primary sources, at the commits named): the Solana Foundation's
+[`program-examples/cryptography/bn254-to-bls12-381`](https://github.com/solana-foundation/program-examples/tree/afbb92d6a6d00b94e240cc0cc1d1985474a6c8d2/cryptography/bn254-to-bls12-381)
+(commit `afbb92d`, 2026-12-07: `groth16`, `poseidon`, `poseidon-onchain`, their `lib.rs` and `tests/vectors.rs`),
+[SIMD-0388](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0388-bls12-381-syscalls.md),
+snarkjs v0.7.6 `src/`, circom v2.2.3 `program_structure/src/utils/constants.rs`, gnark v0.16.5 and gnark-crypto
+v0.22.0 (`ecc/bls12-381/marshal.go`, `ecc/bls12-381/fr/poseidon2/`), HorizenLabs `poseidon2`
+(`plain_implementations/src/poseidon2/poseidon2_instance_bls12.rs`), and the Poseidon authors' reference test
+vectors (`hadeshash/code/test_vectors.txt`). Nothing was installed.
+
+### 9.1 Recommendation
+
+**Circuit and prover: arkworks 0.5 in Rust** (`ark-groth16`, `ark-bls12-381`, `ark-r1cs-std`,
+`ark-crypto-primitives` with its Poseidon CRH gadget), with **the Poseidon authors' reference parameters
+`poseidonperm_x5_255_3`**. Reasons:
+* It is exactly what the Foundation's BLS12-381 examples use to make their proofs and verifying keys
+  (`groth16/after/.../tests/vectors.rs`, `poseidon/after/.../tests/vectors.rs`), so its serializer produces the
+  byte format the verifier expects by construction (§9.5).
+* Its Poseidon is checked against the authors' published test vector (§9.2), and the Foundation's on-chain
+  BLS12-381 Poseidon (`poseidon-onchain`) is checked against both.
+* No public phase-1 ceremony is needed for a demo: `Groth16::circuit_specific_setup` is a single-party setup (our
+  T5, already "insecure, demo only").
+* Rust 1.96 is already installed. It needs crates.io downloads (`ark-*` 0.5.0): **owner approval needed before
+  adding them.**
+
+circom + snarkjs works too, with more porting (§9.3); gnark works, with a different Poseidon2 (§9.4).
+
+### 9.2 Poseidon / Poseidon2 over the BLS12-381 scalar field
+
+`r = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001` (255 bits). circomlib's Poseidon constants
+are generated for BN254 and **must not** be reused with `--prime bls12381` (the Foundation's `groth16` README says
+the same).
+
+| Parameter set | Field | Width / rounds | Constants | Implementations |
+|---|---|---|---|---|
+| **Poseidon reference `poseidonperm_x5_255_3`** (authors: Grassi et al.) | BLS12-381 Fr | t = 3 (2 inputs), x⁵, R_F = 8, R_P = 57 | Grain LFSR (`find_poseidon_ark_and_mds` in arkworks) | arkworks `ark-crypto-primitives` (native + R1CS gadget); Foundation `poseidon-onchain` (sBPF, ~1.24M CU per hash) |
+| Poseidon2, HorizenLabs reference | BLS12-381 Fr | t = 2, 3, 4 with R_F = 8, R_P = 56; t = 8 with R_P = 57; x⁵ | published constant tables (`poseidon2_instance_bls12.rs`) | HorizenLabs plain Rust implementation (no circuit gadget there) |
+| Poseidon2, gnark default | BLS12-381 Fr | t = 2, R_F = 6, R_P = 50 | **derived by Keccak-256 from a seed** (`initRC`), so different from HorizenLabs | gnark-crypto native, gnark `std/permutation/poseidon2` gadget |
+| Neptune (Filecoin) | BLS12-381 Fr | several arities | own generation, different constants | Rust (`neptune`) |
+
+**Checked:** the reference vector for `poseidonperm_x5_255_3` (input `[0, 1, 2]`) gives element 1 =
+`0x51f3e312c95343a896cfd8945ea82ba956c1118ce9b9859b6ea56637b4b1ddc4`, read directly from the authors'
+`test_vectors.txt`, and the Foundation's test (`poseidon_matches_the_reference_vector`) asserts the same value for
+both its sBPF code and arkworks.
+
+Conventions to copy (Foundation `poseidon` README): the arkworks CRH starts from state `[0, a, b]`, returns
+**element 1** (circomlib returns element 0), and does **not pad**, so `hash([7]) = hash([7, 0])`: always hash a
+fixed number of inputs. For us: `com(x) = H(1, x)` and `nf(x) = H(2, x)` (domain tag + secret: exactly 2 inputs),
+all inside the circuit. We do no on-chain hashing.
+
+### 9.3 circom + snarkjs over BLS12-381
+
+* **circom v2.2.3:** `--prime bls12381` is supported (`constants.rs`: `P_BLS12381` = r in decimal, checked equal).
+* **snarkjs v0.7.6:** curve-generic. `getCurveFromName` accepts `bls12-381` / `bls12381` (`powersoftau new
+  bls12-381 …`), and `groth16 setup/prove/verify` pick the curve from the field order (`getCurveFromR`), with no
+  BN254-only branch in the Groth16 path. **So Groth16 over BLS12-381 is supported end to end.**
+* **No public BLS12-381 `.ptau`** found: the well-known `powersOfTau28_hez_final_*.ptau` files are BN254 only, and
+  the other BLS12-381 ceremonies I know of (Zcash Sapling, Filecoin, Ethereum KZG) are not published as snarkjs
+  `.ptau` files and I found no converted one (not verified from their primary sources); the KZG ceremony also has no
+  α/β powers, which Groth16's phase 1 needs. A demo would run its own `powersoftau new bls12-381` (single party, T5).
+* **circomlib needs porting** (Foundation README): `AliasCheck`, `Num2Bits_strict`, `CompConstant`, `Sign` hardcode
+  254 bits, and its Poseidon constants are BN254's. We would also have to write a converter from snarkjs's
+  `proof.json` (decimal, Fp2 as `[c0, c1]`) to the byte layout of §9.5, including negating A.
+* Verdict: works, but more porting and more places to get a constant wrong than arkworks.
+
+### 9.4 gnark (Go)
+
+* Groth16 over BLS12-381 is supported (`backend/groth16/bls12-381`).
+* Point bytes: gnark-crypto's `RawBytes()` for G1/G2 is the Zcash uncompressed big-endian layout with
+  `X.A1 ‖ X.A0` (same as SIMD-0388 `_BE`; flag bits are `0b000` for an uncompressed finite point), so conversion is
+  simple. Its default `WriteTo` is compressed: use the raw form.
+* Caveat (Foundation `groth16` README): circuits that use `api.Commit`, which gnark's range checks use internally,
+  produce proofs whose verifier must also check a Pedersen commitment. The Foundation verifier (and ours) does not:
+  such circuits must be avoided or the verifier extended.
+* Poseidon2 here is gnark's own instance (§9.2), so off-chain hashing must also use gnark-crypto.
+* Verdict: a good fallback if Go is preferred; arkworks is closer to the example we follow.
+
+### 9.5 Exact format the Foundation's BLS12-381 Groth16 verifier expects
+
+From `groth16/after/pinocchio/program/src/lib.rs` and `tests/vectors.rs`:
+
+| Item | Bytes | Layout |
+|---|---|---|
+| G1 point | 96 | `x ‖ y`, each a 48-byte big-endian Fq; uncompressed, no flags (Zcash) |
+| G2 point | 192 | `x.c1 ‖ x.c0 ‖ y.c1 ‖ y.c0` (Fp2 written `c1 ‖ c0`, each 48-byte big-endian) |
+| Proof | 384 | `−A (G1) ‖ B (G2) ‖ C (G1)`: **the client negates A** (`groth16-solana` convention) |
+| Public input | 32 each | big-endian scalar; the program rejects any `≥ r` (`PublicInputNotCanonical`) |
+| Verifying key | 96 + 3·192 + 96·(n+1) | `alpha (G1) ‖ beta (G2) ‖ gamma (G2) ‖ delta (G2) ‖ ic[0..=n] (G1)`, compiled into the program; n = 12 for us → **1,920 bytes** |
+| Instruction (example) | 1 + 384 + 32n | `0 ‖ proof ‖ inputs` (ours differs: the program builds the inputs from the pool account, §4.4) |
+
+Verification steps: `L = ic[0] + Σ inputᵢ · ic[i+1]` with `sol_curve_group_op(BLS12_381_G1_BE = 0x85, MUL = 2,
+scalar, point, out)` (**scalar first**) and `ADD = 0`; then `sol_curve_pairing_map(BLS12_381_BE = 0x84, 4, g1s, g2s,
+out)` with `g1s = −A ‖ alpha ‖ L ‖ C` (384 bytes) and `g2s = B ‖ beta ‖ gamma ‖ delta` (768 bytes). Accept iff the
+576-byte result is **575 zero bytes then `0x01`** (Gt identity, `_BE`: coefficients `c11 … c0`). SIMD-0388: ADD/SUB
+check on-curve only, MUL and pairing also check the subgroup, at most 8 pairs.
+
+Cost: measured 74,523 CU for 2 public inputs (Foundation, LiteSVM); each extra input adds one G1 MUL + one G1 ADD
+(4,627 + 128 CU in Agave 4.4.2, §8.2), so 12 inputs ≈ 74.5k + 10 × 4.76k ≈ **122k CU**, as estimated in SPEC §4.4.
+
+Recipient binding: the Foundation's `poseidon` example splits a 32-byte address into two public inputs, each the
+16 bytes in the low half of a 32-byte big-endian scalar (`address_halves`). We use the same split (SPEC §4.4).
+
+### 9.6 lean-svm fork plan (not started)
+
+Goal: lean-svm can compile and model `sol_curve_group_op` and `sol_curve_pairing_map`, no new axiom.
+
+1. **Model** (`LeanSVM/Runtime.lean`): two `@[noinline]` intrinsics in the style of `sysSha256`:
+   * `sysCurveGroupOp (curveId groupOp leftPtr rightPtr outPtr : UInt64) : SolanaM UInt64`
+   * `sysCurvePairingMap (curveId numPairs g1Ptr g2Ptr outPtr : UInt64) : SolanaM UInt64`
+
+   Their meaning is two **`opaque`** Lean functions of the input bytes (`curveGroupOpFn : UInt64 → UInt64 →
+   ByteArray → ByteArray → Option ByteArray`, `curvePairingFn : UInt64 → ByteArray → ByteArray → Option ByteArray`).
+   `opaque` adds no axiom (`#print axioms` unchanged). `some out` writes `out` (96/192/576 bytes) at `outPtr` and
+   returns 0; `none` returns 1 and changes nothing. Input lengths follow SIMD-0388 (G1 96, G2 192, scalar 32,
+   pairs ≤ 8). Frame theorems like `sysSha256_spec`: only `[outPtr, outPtr + len)` changes.
+   *Why opaque functions, not a field of `SvmState` like `cpiHandler`:* then the concrete `V.verify` can be
+   *defined* with the same functions, and A3 for our routine becomes a theorem about the program (left unproven:
+   the circuit, A1).
+2. **Compiler** (`LeanSVM/Compiler/Lower.lean`): lower both to `.syscall (some res) "sol_curve_group_op" #[r0..r4]`
+   and `"sol_curve_pairing_map"`, and add them to the two syscall lists (`n == ``LeanSVM.sysSha256 …`). sBPF v3
+   calls syscalls by `murmur3_32(name)` (`SBPF/ISA.lean`), so the names are all that is needed.
+3. **Check against Agave:** a small program calling each syscall on the Foundation's vectors
+   (`groth16/after/.../tests/vectors/bls12_381.json`, 2 inputs), run on `solana-test-validator` 4.4.2 (feature
+   `b1sgUiJ3…PCQ` must be active locally: verify), expecting the same accept/reject as the Foundation program.
+4. **lsk bytecode prover** (`Spec/Sbpf.lean`): it steps only the syscalls it models, so pool builds stay
+   **NOT PROVEN** unless the two syscalls are added there too (as upstream issues, per §8.5).
+5. **Pinning:** fork `aeyakovenko/lean-svm` at the commit lsk v0.2.0 pins (`0b534f9`), and require the fork by commit
+   in our `lakefile.toml`. To verify before relying on it: that Lake lets the root package's `require` of
+   `lean-svm` override the one inherited from lsk (otherwise fork lsk too, changing only its manifest).
+6. Not modelled: compute cost of the syscalls (lean-svm has no meter; measured on the validator, PR7).
+
+### 9.7 Still to confirm (in Phase 4 work, not here)
+
+* That the local `solana-test-validator` 4.4.2 activates the SIMD-0388 feature by default.
+* Whether `sol_curve_group_op` MUL itself rejects scalars `≥ r` (the Foundation checks in the program anyway; we do
+  too, as part of `verify`).
+* The Lake override in step 5 of §9.6.
+
 ---
 
 ## 7. Sources
@@ -406,3 +545,5 @@ the verifier as a Lean parameter.**
 * Agave v4.4.2 source (syscalls, costs, feature ids): https://github.com/anza-xyz/agave/tree/v4.4.2
 * STARK on Solana measurement: https://eprint.iacr.org/2025/1741
 * lsk CHANGELOG / AUTO.md: https://github.com/MidTermDev/lean-solana-kit/blob/v0.2.0/CHANGELOG.md · https://github.com/MidTermDev/lean-solana-kit/blob/v0.2.0/Spec/AUTO.md
+* Circuit toolchain research (§9): Foundation examples at commit `afbb92d`: https://github.com/solana-foundation/program-examples/tree/afbb92d6a6d00b94e240cc0cc1d1985474a6c8d2/cryptography/bn254-to-bls12-381 · snarkjs v0.7.6 `src/curves.js`: https://github.com/iden3/snarkjs/blob/v0.7.6/src/curves.js · circom v2.2.3 `constants.rs`: https://github.com/iden3/circom/blob/v2.2.3/program_structure/src/utils/constants.rs · gnark v0.16.5: https://github.com/consensys/gnark/tree/v0.16.5/backend/groth16 · gnark-crypto v0.22.0 `marshal.go` and `fr/poseidon2`: https://github.com/consensys/gnark-crypto/tree/v0.22.0/ecc/bls12-381 · HorizenLabs Poseidon2 BLS12-381 instances: https://github.com/HorizenLabs/poseidon2/blob/main/plain_implementations/src/poseidon2/poseidon2_instance_bls12.rs · Poseidon reference test vectors: https://extgit.isec.tugraz.at/krypto/hadeshash/-/blob/master/code/test_vectors.txt · Poseidon paper: https://eprint.iacr.org/2019/458 · Poseidon2 paper: https://eprint.iacr.org/2023/323 · arkworks crypto-primitives: https://github.com/arkworks-rs/crypto-primitives
+* Secondary, not relied on (no public BLS12-381 ptau): https://permissionless-technologies.com/blog/migrating-zk-circuits-bn254-to-bls12381-plonk

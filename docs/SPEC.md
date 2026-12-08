@@ -44,12 +44,13 @@ or something outside the proofs.
 |---|---|---|---|
 | **A1** | **Soundness of the proof system**: if `V.verify p π = true` then some secret `x` has `com x ∈ p.commitments` and `nf x = p.nullifier` | hypothesis of P4 (`CryptoAssumptions.sound`) | idealised crypto |
 | **A2** | **Binding**: `com x = com y → nf x = nf y` | hypothesis of P4 (`CryptoAssumptions.binding`) | idealised crypto |
-| A3 | the deployed verifier routine computes `V.verify` on the decoded public inputs, and the circuit enforces A1's relation (§4.4) | hypothesis of the refinement theorem (§4.3), plus tests | implementation and circuit (**circuit not proven**) |
+| A3 | the deployed verifier routine computes `V.verify` on the decoded public inputs, and the circuit enforces A1's relation (§4.4) | hypothesis of R (`VerifierRoutineSpec`, §4.3), plus tests | implementation and circuit (**circuit not proven**) |
 | T1 | lean-svm compiler + **our fork's two curve syscalls** | outside the proofs | trusted |
 | T2 | lsk's sBPF model = Agave (tested, not proven); no compute meter; partial correctness | bytecode theorem only | trusted |
 | T3 | `CpiSeesContents` (the deposit's System-transfer CPI) | bytecode theorem of the pool only | argued from Agave |
-| T4 | `Apart` / layout hypotheses (the loader puts accounts at separate places) | V1, refinement | standard, as in Kit |
+| T4 | `Apart` / layout hypotheses (the loader puts accounts at separate places) | V1; R (`DepositLayout`, `WithdrawLayout`) | standard, as in Kit |
 | T5 | trusted setup of the Groth16 keys (a local single-party setup is **insecure, demo only**) | outside | trusted |
+| T6 | the System program's `Transfer` moves exactly the amount asked between the two accounts and nothing else (`SystemTransferSpec`, about the CPI handler) | hypothesis of R (deposit only) | argued from Agave; met by lean-svm's own model (`nv_r_t6`) |
 
 A1 and A2 are idealisations. Real hash functions have collisions (nobody can find them), and a real verifier can
 be fooled with negligible probability. Read P4 as "unless someone breaks the proof system or finds a hash
@@ -143,9 +144,11 @@ else's deposit or withdrawing a note that never existed. **Individual safety com
 A1/A2). Pool-level solvency comes from P2, with no assumption.** If A1 fails (for example, if BLS12-381 were broken
 too), P2 still holds but P4 says nothing.
 
-### 4.3 Program ↔ model refinement (**draft: frozen separately before Phase 4 code**)
+### 4.3 Program ↔ model refinement (**R written in Lean 2026-12-09; awaiting owner approval, then frozen**)
 
-The byte layout is designed here, but this statement needs your approval again once written in Lean:
+R is in [`Pool/Refinement.lean`](../Pool/Refinement.lean) (`DepositRefines`, `WithdrawRefines`, `Refines`),
+its non-vacuity in [`Pool/RefinementExamples.lean`](../Pool/RefinementExamples.lean) and
+[`Pool/RefinementTheorems.lean`](../Pool/RefinementTheorems.lean). The design it encodes:
 
 * **Pool account** (program-owned, 528 bytes): `[0,8)` deposit count · `[8,16)` withdrawal count ·
   `[16, 16+32N)` commitment slots · `[16+32N, 16+64N)` nullifier slots. Lamports above the rent reserve = the vault.
@@ -168,7 +171,33 @@ The byte layout is designed here, but this statement needs your approval again o
   equal to any commitment already stored. Why: a duplicate commitment opens to the same nullifier (A2), so only one
   of the two deposits can ever be withdrawn and the second is **locked forever**. `0` marks an empty slot, so
   forbidding it keeps "stored" and "empty" distinguishable. Model `step` unchanged (same argument as above).
-* P1–P4 then carry over to every history of successful *program* runs (a corollary, also proven).
+* P1–P4 then carry over to every history of successful *program* runs (a corollary, stated and proven with the
+  program). Why a pool's history starts at the model's `init`: an account can only become owned by this program
+  through the System program, which leaves its data all zero, and 528 zero bytes decode to `init` (`nv_r_fresh`).
+
+**R in Lean, per handler** (statement only; the handler is an argument, as for the vault):
+
+| | `DepositRefines inputBound V dep` | `WithdrawRefines V decProof wd` |
+|---|---|---|
+| Hypotheses | `DepositLayout` (T4), `SystemTransferSpec s.cpiHandler` (T6), `Decodes s pool st`, `dep … s = .ok u s'` | every routine `vr` with `VerifierRoutineSpec V decProof vr` (A3); `WithdrawLayout` (T4), `Decodes s pool st`, `wd vr … s = .ok u s'` |
+| Checks held | pool owned by the program, 528 bytes; System program id; `c < inputBound`, `c ≠ 0`, `c ∉ st.commitments` | pool owned by the program, 528 bytes |
+| Model | `step poolCfg V st (.deposit c) = some st'` and `Decodes s' pool st'` | `step poolCfg V st (.withdraw nf r π) = some st'` and `Decodes s' pool st'` (`nf`, `r` = recipient's key, `π = decProof proof`) |
+| Lamports | depositor −`denom` (had ≥ `denom`), pool +`denom` | pool −`denom` (had ≥ `denom`), recipient +`denom` |
+| Frame | from the input region up, only the two balances and the pool's 528 data bytes change; nothing in the state but memory and the stack pointer | same |
+
+`Decodes` fixes all 528 data bytes (counts ≤ 8, slots below the count hold the lists in order, slots past it are
+zero), so "the pool decodes to `st'`" plus the frame is "no other byte changes".
+
+**R's non-vacuity:**
+
+| Obligation | Statement | Status |
+|---|---|---|
+| T6 satisfiable | `NV_R_T6`: `SystemTransferSpec defaultCpiHandler` | proven (`nv_r_t6`) |
+| A3 satisfiable | `NV_R_A3`: for every `V` and `decProof` some routine meets A3 | proven (`nv_r_a3`) |
+| a fresh pool is `init` | `NV_R_fresh` | proven (`nv_r_fresh`) |
+| (a) deposit witness | `NV_Ra_deposit dep`: all hypotheses hold and deposit succeeds | with the program |
+| (a) withdraw witness | `NV_Ra_withdraw wd`: a verifier meeting A1/A2 and A3, all hypotheses hold, withdraw succeeds | with the program |
+| (b) bug | `NV_Rb`: R false for `Buggy.withdrawNoRecord` (pays, never records the nullifier) | proven (`nv_rb`) |
 
 ### 4.4 The verifier instance and the circuit (tested, not proven)
 * **Deployed `V` = Groth16 over BLS12-381** through `sol_curve_group_op` + `sol_curve_pairing_map` (our fork),
