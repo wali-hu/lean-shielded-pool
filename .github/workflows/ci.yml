@@ -1,6 +1,6 @@
-# Checks the Lean spec and proofs on every push and pull request to main.
-# Not run here (too heavy for CI; run locally, see README): bytecode proving (scripts/prove-bytecode.sh) and the
-# solana-test-validator tests (scripts/test-vault.sh).
+# Checks the Lean spec and proofs, and the circuit's rules (circuit/, cargo test), on every push and pull request
+# to main. Not run here (too heavy for CI; run locally, see README): bytecode proving (scripts/prove-bytecode.sh) and
+# the solana-test-validator tests (scripts/test-vault.sh, scripts/test-smoke.sh).
 name: CI
 
 on:
@@ -64,3 +64,30 @@ jobs:
 
       - name: Only the three standard axioms
         run: scripts/check-axioms.sh
+
+  circuit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: circuit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            circuit/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('circuit/Cargo.lock', 'circuit/rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain (circuit/rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - name: Circuit rules CR0–CR7 (cargo test, versions from Cargo.lock)
+        run: cargo test --locked
