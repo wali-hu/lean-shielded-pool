@@ -1,0 +1,79 @@
+# lean-shielded-pool
+
+A minimal Solana shielded pool (deposit a commitment, withdraw with a nullifier and a zero-knowledge proof),
+written in **Lean 4**, with its safety properties stated, and being proven, in Lean.
+It is a small proof of concept of the idea that a privacy pool like Helius Privacy Rings could be rebuilt in Lean.
+
+> **Work in progress. Not audited. Not for real funds.**
+> No theorem is proven yet: the statements are written and frozen, the proofs come next.
+
+## Status
+
+| Phase | State |
+|---|---|
+| 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
+| 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
+| 3. Vault warm-up (funds conserved, owner-only withdraw) | next |
+| 4. Shielded pool | planned |
+| 5. Adversarial review | planned |
+| 6. Demo | planned |
+
+## What will be proven, and what is assumed
+
+**Pool properties** (`Pool/Spec.lean`). Each holds for *any* proof system plugged in as the verifier; no curve
+appears in the model or the theorems:
+
+* **P1** A nullifier is never used twice.
+* **P2** The pool as a whole never pays out more than was deposited, even if the proof system is broken.
+* **P3** Only a proof the verifier accepts, for exactly the current commitments, nullifier and recipient, can withdraw.
+* **P4** Every withdrawal is backed by its own, really deposited note (so nobody can take someone else's deposit).
+
+**Vault warm-up** (`Vault/Spec.lean`): V1 funds are conserved by withdraw, V2 init touches no lamports, V3 only the
+stored owner can withdraw.
+
+**Assumed, not proven:**
+
+* **A1/A2:** the proof system is sound, and commitments are binding. These are written as explicit hypotheses of
+  P4, not as Lean axioms. P1–P3 don't use them. They are shown satisfiable by a concrete example.
+* **A3:** the deployed verifier and circuit do what the model's verifier says (tested, not proven), including
+  rejecting non-canonical public inputs.
+* The lean-svm compiler (and the curve syscalls we add to it), the sBPF model used by the bytecode prover, and the
+  Groth16 trusted setup (a local, insecure demo setup).
+* Not covered at all: privacy/anonymity, "only the depositor can withdraw their note", liveness, compute limits.
+
+Every theorem comes with a concrete example satisfying its hypotheses and a deliberately buggy version of the rules
+for which it is proven **false**, so no theorem can be true by saying nothing.
+
+Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are allowed.
+
+## Toolchain
+
+* [Lean Solana Kit (lsk)](https://github.com/MidTermDev/lean-solana-kit) v0.2.0, on
+  [lean-svm](https://github.com/aeyakovenko/lean-svm) (Lean 4 → sBPF v3 compiler).
+* Lean 4.36.0 through [elan](https://github.com/leanprover/elan).
+* Planned verifier: Groth16 over **BLS12-381** through Solana's curve syscalls (SIMD-0388). No BN254, after the
+  December 2026 warning about BN254's security. The pool's theorems don't depend on this choice.
+* Tests run against `solana-test-validator`, no mocks.
+
+## Build
+
+```sh
+lake build                 # type-checks the spec (expected: `sorry` warnings only, until the proofs land)
+scripts/check-frozen.sh    # fails if any frozen theorem statement changed
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `Pool/Model.lean` | the pool's state, instructions and rules, with the verifier as a parameter |
+| `Pool/Spec.lean` | properties P1–P4 and assumptions A1–A2 |
+| `Pool/Buggy.lean` | one deliberately buggy rule set per property |
+| `Pool/Examples.lean` | concrete examples and non-vacuity obligations |
+| `Pool/Theorems.lean` | the theorems to prove |
+| `Vault/Spec.lean` | the vault warm-up's properties |
+| `docs/` | research notes, spec, bytecode-prover results |
+
+## License
+
+Apache-2.0, like lean-svm and lean-solana-kit. See [LICENSE](LICENSE).
