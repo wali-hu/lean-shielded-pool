@@ -18,3 +18,6 @@ wallet*.json
 
 # test dependencies (pinned by tests/package-lock.json)
 node_modules/
+
+# Rust (circuit/; versions pinned by circuit/Cargo.lock)
+circuit/target/
