@@ -3,3 +3,7 @@ import Pool.Spec
 import Pool.Buggy
 import Pool.Examples
 import Pool.Theorems
+import Pool.Refinement
+import Pool.RefinementBuggy
+import Pool.RefinementExamples
+import Pool.RefinementTheorems
