@@ -21,6 +21,11 @@ ark-crypto-primitives = { version = "=0.5.0", default-features = false, features
 
 [profile.test]
 opt-level = 3
+# ark-groth16's prover panics on an unsatisfied witness under debug assertions, which would skip the second half of
+# every must-fail test (a proof made from the bad witness must not verify). Off here so both halves run; overflow
+# checks stay on.
+debug-assertions = false
+overflow-checks = true
 
 [profile.dev]
 opt-level = 3
