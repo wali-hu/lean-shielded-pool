@@ -1,0 +1,18 @@
+name = "lean-shielded-pool"
+version = "0.1.0"
+defaultTargets = ["Pool", "Vault"]
+
+# Lean Solana Kit (lsk) v0.2.0, pinned by commit. It brings toly's lean-svm compiler (pinned by the kit).
+# Phase 4 will point lean-svm at our fork (adds the BLS12-381 curve syscalls); see docs/RESEARCH.md §8.
+[[require]]
+name = "lean-solana-kit"
+git = "https://github.com/MidTermDev/lean-solana-kit"
+rev = "490190a5da8e195a93a172203863c15a6e5abf7f"
+
+# The shielded pool's model and its frozen theorem statements (pure Lean, no bytes, no curve).
+[[lean_lib]]
+name = "Pool"
+
+# The Phase 3 vault warm-up: its frozen theorem statements (over lean-svm's machine state).
+[[lean_lib]]
+name = "Vault"

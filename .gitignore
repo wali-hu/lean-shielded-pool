@@ -1,0 +1,17 @@
+# local only
+docs/LEARN-*.md
+docs/STATUS.md
+
+# Lean / lake
+.lake/
+build/
+
+# keys never leave this machine
+keys/
+*.json.key
+.env
+.env.*
+*keypair*.json
+id.json
+wallet*.json
+*.so
