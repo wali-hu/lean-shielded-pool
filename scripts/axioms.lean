@@ -1,5 +1,6 @@
 -- Read by scripts/check-axioms.sh: every pool theorem and non-vacuity obligation, with the axioms it depends on.
 import Pool.Theorems
+import Pool.RefinementTheorems
 open Pool
 #print axioms nullifier_once
 #print axioms withdrawn_le_deposited
@@ -13,3 +14,8 @@ open Pool
 #print axioms nv3b
 #print axioms nv4a
 #print axioms nv4b
+open PoolProgram.Examples
+#print axioms nv_r_t6
+#print axioms nv_r_a3
+#print axioms nv_r_fresh
+#print axioms nv_rb
