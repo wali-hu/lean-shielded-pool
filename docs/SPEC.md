@@ -51,6 +51,17 @@ or something outside the proofs.
 | T4 | `Apart` / layout hypotheses (the loader puts accounts at separate places) | V1; R (`DepositLayout`, `WithdrawLayout`) | standard, as in Kit |
 | T5 | trusted setup of the Groth16 keys (a local single-party setup is **insecure, demo only**) | outside | trusted |
 | T6 | the System program's `Transfer` moves exactly the amount asked between the two accounts and nothing else (`SystemTransferSpec`, about the CPI handler) | hypothesis of R (deposit only) | argued from Agave; met by lean-svm's own model (`nv_r_t6`) |
+| T7 | the lean-svm fork's model of `sol_curve_group_op` / `sol_curve_pairing_map` matches Agave 4.4.2 (which bytes are read, result written only at `outPtr`, return `0`/`1`, aborts), with the modelling choices below | every theorem about a program that calls them (the pool's withdraw) | checked by reading Agave's source + validator tests (RESEARCH §9.8), **not proven** |
+
+**T7 modelling choices** (owner, 2026-12-09; taken from Agave's source and SIMD-0388, not tested on the validator):
+* `sol_curve_pairing_map` with more than 8 pairs returns `1` (no write);
+* the curve25519 ids of `sol_curve_group_op` (which we never call) are modelled as an **abort**, so no proof can rely
+  on them succeeding;
+* a result of the wrong length from the opaque curve function counts as failure (`1`, no write); Agave's results
+  always have the fixed length.
+
+**Open (T7):** whether `sol_curve_group_op` MUL itself rejects a scalar `≥ r`. Not needed: the concrete `verify`
+refuses every public input `≥ r` before any curve call (§2 below, PR5).
 
 A1 and A2 are idealisations. Real hash functions have collisions (nobody can find them), and a real verifier can
 be fooled with negligible probability. Read P4 as "unless someone breaks the proof system or finds a hash
@@ -275,3 +286,5 @@ iff `2x+1` is listed and `2x` is the nullifier (sound, not private).
    bytes); deposit rejects `c = 0` and duplicate commitments (in R and PR1).
 9. Circuit toolchain: arkworks 0.5 (`ark-groth16`, `ark-bls12-381`, `ark-r1cs-std`, `ark-crypto-primitives`),
    Poseidon reference parameters `poseidonperm_x5_255_3`, exact versions pinned in `Cargo.lock` (2026-12-09).
+10. T7 added to the trust list (2026-12-09): the fork's curve-syscall model matches Agave 4.4.2, checked by reading
+    source and by validator tests, not proven; with its three modelling choices and the open MUL question (§2).

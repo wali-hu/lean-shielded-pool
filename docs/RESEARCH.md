@@ -552,6 +552,11 @@ at `47a3379`. Changes, `LeanSVM/Runtime.lean` and `LeanSVM/Compiler/Lower.lean` 
   `#print axioms`: `propext, Classical.choice, Quot.sound` only.
 * Lowering: both to 5-register `.syscall` with the Agave names; listed as fallible (like `sol_invoke_signed_c`) and
   as syscalls in `containsSyscall`.
+* **Modelling choices** (SPEC §2, T7, owner-approved 2026-12-09; from Agave's source and SIMD-0388, not tested on
+  the validator): more than 8 pairs returns `1`; the curve25519 ids of `sol_curve_group_op` count as an abort; a
+  result of the wrong length from the opaque function counts as failure (`1`, no write).
+  **Open:** whether MUL itself rejects a scalar `≥ r` (we refuse such inputs before any curve call, so it does not
+  matter for the pool).
 * A finding: `opaque` without a value gets a compiled default that ignores some arguments, so Lean's compiler
   dropped `leftPtr` and emitted `sysCurveGroupOp._redArg`, which the lowering does not match ("dynamic closure call"
   at build). Fix: each opaque gets an explicit native stand-in that uses every argument (`curveGroupOpNative`,
