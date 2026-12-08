@@ -1,0 +1,243 @@
+# SPEC: lean-shielded-pool
+
+Status: **FROZEN 2026-12-08** (approved by the owner, with V3, the canonical-input clarification and the deposit
+hardening). `lake build` type-checks every statement (only the expected `sorry` warnings).
+`scripts/check-frozen.sh` fails if any frozen statement changes. Hashes are in `scripts/frozen.sha256`, which may only
+be regenerated after a new owner approval. §4.3 (refinement R) is **not** frozen yet: it gets its own approval round.
+
+The Lean files are the source of truth. This document explains them.
+
+| File | Contents |
+|---|---|
+| [`Pool/Model.lean`](../Pool/Model.lean) | the pool's state, instructions and rules (`step`), with the verifier as a parameter |
+| [`Pool/Spec.lean`](../Pool/Spec.lean) | properties P1–P4 and assumptions A1–A2 |
+| [`Pool/Buggy.lean`](../Pool/Buggy.lean) | one buggy rule set per property |
+| [`Pool/Examples.lean`](../Pool/Examples.lean) | concrete configuration, toy verifiers, non-vacuity obligations |
+| [`Pool/Theorems.lean`](../Pool/Theorems.lean) | **the theorem list** (`sorry` now, proofs in Phase 4) |
+| [`Vault/Spec.lean`](../Vault/Spec.lean) | Phase 3 vault: V1, V2, V3 and their non-vacuity obligations |
+
+---
+
+## 1. How the guarantees are layered
+
+```
+ (1) Model        Pool.step : State → Instr V → Option State        pure Lean, no bytes, no curve
+                  P1–P4 proven here, for EVERY verifier V (P4: every V meeting A1–A2)
+       ▲  refinement theorem (§4.3): the program does exactly what `step` says, on the account bytes
+ (2) Program      SolanaM handlers over lean-svm's machine state     Lean source of the on-chain program
+       ▲  `lsk prove` (refine_auto): the compiled bytes do what the source does
+ (3) Bytes        the .so on the validator                           proven for the vault (goal); pool expected NOT PROVEN
+```
+
+The vault (Phase 3) is stated directly at layer (2), like lsk's template. The pool has all three layers.
+
+---
+
+## 2. Trust list: every assumption, in one place
+
+Lean axioms allowed: **only `propext`, `Classical.choice`, `Quot.sound`** (checked with `#print axioms` and `lsk prove`).
+**No custom `axiom` declarations.** Everything below is either a *hypothesis* written into a theorem's statement,
+or something outside the proofs.
+
+| Id | Assumption | Where it appears | Kind |
+|---|---|---|---|
+| **A1** | **Soundness of the proof system**: if `V.verify p π = true` then some secret `x` has `com x ∈ p.commitments` and `nf x = p.nullifier` | hypothesis of P4 (`CryptoAssumptions.sound`) | idealised crypto |
+| **A2** | **Binding**: `com x = com y → nf x = nf y` | hypothesis of P4 (`CryptoAssumptions.binding`) | idealised crypto |
+| A3 | the deployed verifier routine computes `V.verify` on the decoded public inputs, and the circuit enforces A1's relation (§4.4) | hypothesis of the refinement theorem (§4.3), plus tests | implementation and circuit (**circuit not proven**) |
+| T1 | lean-svm compiler + **our fork's two curve syscalls** | outside the proofs | trusted |
+| T2 | lsk's sBPF model = Agave (tested, not proven); no compute meter; partial correctness | bytecode theorem only | trusted |
+| T3 | `CpiSeesContents` (the deposit's System-transfer CPI) | bytecode theorem of the pool only | argued from Agave |
+| T4 | `Apart` / layout hypotheses (the loader puts accounts at separate places) | V1, refinement | standard, as in Kit |
+| T5 | trusted setup of the Groth16 keys (a local single-party setup is **insecure, demo only**) | outside | trusted |
+
+A1 and A2 are idealisations. Real hash functions have collisions (nobody can find them), and a real verifier can
+be fooled with negligible probability. Read P4 as "unless someone breaks the proof system or finds a hash
+collision". `NV4a` proves A1 and A2 are *satisfiable together* (by a toy verifier), so P4 is not vacuously true.
+
+**Canonical public inputs (owner, 2026-12-08).** The model treats public inputs as exact 32-byte values (`Word`).
+A real Groth16 verifier works on field elements mod `r`, and `nf` and `nf + r` are *different bytes* for the
+*same* field element. So:
+* the `< r` check on **every** public input is **part of the concrete verifier's `verify`**. A1, which talks about
+  exact bytes (`nf x = p.nullifier`), is only plausible for real Groth16 with this check: without it, one proof
+  would also verify for `nf + r`, whose bytes no secret's nullifier equals.
+* **P1 proves nullifier *bytes* are never reused. It does not, alone, exclude spending one note twice as `nf` and
+  `nf + r`.** That double-spend is excluded by **A3** (the deployed verifier performs the `< r` check) **and test
+  PR5**, not by P1.
+
+---
+
+## 3. Phase 3: the vault warm-up
+
+### 3.1 Program
+* **Accounts:** `vault`: owned by the program, 32 data bytes = owner's key. `owner`: a wallet.
+* **`init`** (accounts: vault writable, owner signer): requires the vault to be owned by this program, have 32 bytes
+  of data, all zero. Writes the owner's key there.
+* **`withdraw amt`** (accounts: vault writable, owner signer + writable): requires the owner to sign, the vault to be
+  owned by this program, its 32 data bytes to equal the owner's key, and `amt ≤ vault balance`. Moves `amt` lamports
+  vault → owner.
+* **Deposits** are plain System transfers to the vault (no program code runs).
+* Built from Kit checks plus `lamports`/`setLamports`/`checkedSub64`/`checkedAdd64` and 4×`storeU64`. **Not**
+  `moveLamports` or `copyKey`, which `refine_auto` can't follow.
+
+### 3.2 Properties (frozen after approval)
+
+**V1. Funds conserved by withdraw** (`VaultSpec.FundsConserved`). If withdraw succeeds and the two balances are
+separate places in memory: the owner gains exactly `amt`; vault + owner balances add up to the same total as before;
+no other byte of memory and nothing else in the state changed.
+
+**V2. Init touches no lamports** (`VaultSpec.InitWritesOnlyOwnerField`). If init succeeds, only the vault's 32 data
+bytes changed.
+
+**V3. Only the owner can withdraw** (`VaultSpec.OwnerAuthorized`). If withdraw succeeds, then in the state it
+started from: the owner account signed, the vault's 32 data bytes equal the owner account's key, and the vault is
+owned by this program.
+
+Together: **no instruction of the vault can create or destroy lamports.** (Solana's runtime also rejects
+unbalanced transactions. V1 proves our program never even tries, and states the exact amount.)
+
+Not proven in Phase 3, only tested: re-init refusal.
+
+### 3.3 Non-vacuity
+| Theorem | (a) witness (Phase 3 proves it) | (b) buggy version that must make it FALSE |
+|---|---|---|
+| V1 | `NV_V1a withdraw`: concrete memory where withdraw succeeds with `amt > 0` | `withdrawCreditOnly`: credits owner, forgets to debit vault |
+| V2 | `NV_V2a init`: concrete memory where init succeeds | `initOverrun`: writes 40 bytes instead of 32 |
+| V3 | `NV_V3a withdraw`: concrete memory where withdraw succeeds with `amt > 0` | `withdrawNoOwnerCheck`: never compares the stored key with the signer |
+
+### 3.4 Rules with must-succeed / must-fail cases (run on `solana-test-validator`)
+
+| # | Rule | Must succeed | Must fail |
+|---|---|---|---|
+| VR1 | init only on a fresh vault | program-owned, 32 zero bytes, owner signs | data already set (re-init); vault not program-owned; data length ≠ 32; owner didn't sign |
+| VR2 | withdraw only by the stored owner | owner signs, `amt` ≤ balance − rent | other signer; owner didn't sign; vault not program-owned (fake vault holding the same bytes); same account passed twice |
+| VR3 | exact amounts | owner +amt, vault −amt (read back over RPC) | `amt` > balance; leaving vault below rent-exempt minimum (runtime rejects) |
+| VR4 | bytes = source | `lsk prove` → `bytecode: PROVEN` (goal) | if NOT PROVEN: recorded in UPSTREAM-ISSUES.md |
+
+---
+
+## 4. Phase 4: the shielded pool
+
+### 4.1 Model (`Pool/Model.lean`)
+* **Config:** `capacity` (N, max deposits ever) and `denom` (lamports per note). On-chain these are **compile-time
+  constants (N = 8, denom = 0.1 SOL)**, so there is no init instruction and no admin key.
+* **State:** `commitments` (in deposit order), `nullifiers` (spent, in order).
+* **deposit c:** succeeds iff fewer than N deposits so far. Appends `c`. Pays in `denom`.
+* **withdraw nf r π:** succeeds iff `nf` unused **and** fewer withdrawals than deposits **and**
+  `V.verify ⟨commitments, nf, r⟩ π`. Appends `nf`. Pays `denom` to `r`.
+* **Verifier** = any `Proof` type + any `verify` function. **No curve anywhere in the model or the theorems.**
+* A history = the list of instructions that succeeded (refused ones change nothing on Solana).
+
+### 4.2 Properties (frozen after approval). Each holds for every `cfg` and every `V`.
+
+| Id | Plain English | Lean (`Pool/Spec.lean`) | Uses A1/A2? |
+|---|---|---|---|
+| **P1** | A nullifier can never be used twice (as bytes; see *canonical public inputs*, §2). | `NullifierOnce (step cfg V)`: in every history, `(spent tr).Nodup` | no |
+| **P2** | **The pool as a whole is never insolvent**: total withdrawn never exceeds total deposited, even if the proof system is broken. It does **not** say each user's funds are safe. | `WithdrawnLeDeposited cfg (step cfg V)`: `withdrawnTotal ≤ depositedTotal` | **no** |
+| **P3** | Only a proof the verifier accepts, **for exactly the current commitments, this nullifier and this recipient**, can withdraw. | `OnlyValidProof (step cfg V)` | no |
+| **P4** | Every withdrawal is backed by its own, really deposited, note: one commitment per withdrawal, all different, each deposited, each opening to that withdrawal's nullifier. | `BackedByDistinctDeposits com nf (step cfg V)`, given `CryptoAssumptions V com nf` | **yes** |
+
+Why P4 is included (beyond your minimum three): P1–P3 never *use* the soundness assumption, so without P4 the
+assumption would be decorative. P4 is what "only a *valid* proof" really means: it rules out stealing someone
+else's deposit or withdrawing a note that never existed. **Individual safety comes from P4 (and so depends on
+A1/A2). Pool-level solvency comes from P2, with no assumption.** If A1 fails (for example, if BLS12-381 were broken
+too), P2 still holds but P4 says nothing.
+
+### 4.3 Program ↔ model refinement (**draft: frozen separately before Phase 4 code**)
+
+The byte layout is designed here, but this statement needs your approval again once written in Lean:
+
+* **Pool account** (program-owned, 528 bytes): `[0,8)` deposit count · `[8,16)` withdrawal count ·
+  `[16, 16+32N)` commitment slots · `[16+32N, 16+64N)` nullifier slots. Lamports above the rent reserve = the vault.
+* **deposit** (accounts: pool w, depositor s+w, System program; data: `0 ‖ c[32]`): System-transfer CPI of
+  `denom`, then append.
+* **withdraw** (accounts: pool w, recipient w; data: `1 ‖ nf[32] ‖ proof[384]`): verify, append `nf`, move `denom`
+  lamports pool → recipient (no CPI). Anyone may submit (relayer-friendly). The recipient is bound by the proof.
+* **R (statement to freeze):** for each handler, if it returns `ok` on state `s` giving `s'`, and the pool account
+  decodes to model state `st`, then the pool account in `s'` decodes to `step cfg V st i` (where `i` is the decoded
+  instruction), the lamports move exactly as the model says (`denom`, between exactly the named accounts), and no
+  other byte changes. The verifier is passed to the program as a parameter, with hypothesis **A3**: it returns
+  `V.verify` of the decoded public inputs and writes only its scratch memory.
+* **R also requires (owner, 2026-12-08), canonical deposits:** if deposit succeeds, its commitment `c` (read
+  big-endian) is `< inputBound`, where `inputBound` is a parameter of the verifier instance (for BLS12-381:
+  `r = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001`). Why: every withdrawal passes *all*
+  stored commitments as public inputs, so a single stored `c ≥ r` would make every later proof fail the canonical
+  check and lock the pool forever. The model's `step` is unchanged. The program refuses strictly more than the
+  model, which the refinement direction (program ok ⇒ model step) allows.
+* **R also requires (owner, 2026-12-08), deposit hardening:** if deposit succeeds, then `c ≠ 0` and `c` is not
+  equal to any commitment already stored. Why: a duplicate commitment opens to the same nullifier (A2), so only one
+  of the two deposits can ever be withdrawn and the second is **locked forever**. `0` marks an empty slot, so
+  forbidding it keeps "stored" and "empty" distinguishable. Model `step` unchanged (same argument as above).
+* P1–P4 then carry over to every history of successful *program* runs (a corollary, also proven).
+
+### 4.4 The verifier instance and the circuit (tested, not proven)
+* **Deployed `V` = Groth16 over BLS12-381** through `sol_curve_group_op` + `sol_curve_pairing_map` (our fork),
+  following the Solana Foundation example. Verifying key compiled into the program.
+* **Public inputs (12):** 8 commitment slots (empty slots = 0), deposit count, nullifier, recipient as two
+  16-byte halves. Every input must be `< r`; this check is **part of the concrete `verify`** (§2, A3; rule PR5). Estimated cost: pairing 64.5k + 12 × 4.76k
+  ≈ **122k CU**.
+* **Circuit relation:** there is a secret `x` and index `i < depositCount` with `slot[i] = com(x)` and
+  `nullifier = nf(x)`. `com`/`nf` = Poseidon over BLS12-381's scalar field, inside the circuit only.
+  ⚠️ The circuit must **not** accept an empty slot (value 0) as a member. That is why `depositCount` is also bound.
+  (A3 fails if the circuit is under-constrained. This is the largest **unproven** part.)
+* Usability limit: a proof binds the *whole* commitment list, so a deposit between proving and withdrawing makes
+  the proof stale (re-prove). Option D in §6 fixes this.
+
+### 4.5 Non-vacuity (`Pool/Examples.lean`)
+
+Toy instance: `cfgEx` = 4 notes of 0.1 SOL; secret `x` commits to `2x+1`, nullifier `2x`; `Vex` accepts proof `x`
+iff `2x+1` is listed and `2x` is the nullifier (sound, not private).
+
+| Theorem | (a) witness | (b) bug → theorem must be FALSE |
+|---|---|---|
+| P1 | `NV1a`: deposits 1, 3; withdrawals with secrets 0 and 1 (two real withdrawals) | `noInsert`: never records the nullifier → secret 0 withdraws twice |
+| P2 | `NV2a`: same history pays out > 0 | `noCountCheck` + accept-all verifier: 1 deposit, 2 withdrawals |
+| P3 | `NV3a`: a withdrawal succeeds | `noVerify` + reject-all verifier: a withdrawal still succeeds |
+| P4 | `NV4a`: **A1 ∧ A2 hold for `Vex`** and a history with a withdrawal exists | `unboundNullifier` (proof checked against nullifier 0): one proof replayed with nullifiers 100 and 102; no deposit backs them |
+
+### 4.6 Rules with must-succeed / must-fail cases (validator, Phase 4/5)
+
+| # | Rule | Must succeed | Must fail |
+|---|---|---|---|
+| PR1 | deposit takes exactly `denom`, appends a canonical, fresh, non-zero `c` | 1st…8th deposit with distinct `0 < c < r` | 9th deposit (full); **deposit with `c ≥ r`** (incl. `c = r`, `c = 2²⁵⁶−1`); **deposit with `c = 0`**; **deposit of a `c` already stored** (2nd deposit of the same commitment); depositor not signer; pool not program-owned / wrong size |
+| PR2 | nullifier once (P1) | first withdrawal with `nf` | same `nf` again (even with a fresh valid proof) |
+| PR3 | count (P2) | withdrawals ≤ deposits | (unreachable with a sound verifier; exercised in Lean by NV2b) |
+| PR4 | proof bound to commitments, nf, recipient (P3) | honest proof | proof for another recipient (front-running); for another nf; tampered A/B/C; proof made before a later deposit (stale list) |
+| PR5 | canonical inputs (the `nf`/`nf + r` double-spend is excluded here and by A3, **not by P1**) | inputs `< r` | `nf + r` after `nf` was spent (same field element, different bytes); `nf + r` as the first spend; recipient halves `≥ r` |
+| PR6 | exact lamports (refinement) | pool −denom, recipient +denom | recipient account = pool account; recipient not writable |
+| PR7 | compute | withdraw ≤ 200k CU (estimate ≈ 122k for the curve ops) | — (measured, not proven) |
+
+---
+
+## 5. What this project does **not** prove (stated up front)
+* **Privacy/anonymity** (which deposit was withdrawn stays hidden). This needs the zero-knowledge property, which
+  is outside the model. The anonymity set is at most 8.
+* **"Only the depositor can withdraw their note."** That is a *knowledge* property (whoever makes a proof knows the
+  secret), stronger than A1. Front-running is prevented by binding the recipient (P3), not proven against a
+  malleable proof system.
+* **Individual safety without A1/A2.** P2 is about the pool as a whole. **If the proof system breaks, notes can be
+  stolen** (an attacker withdraws other people's deposits) **while P2 still holds**: the pool never pays out more
+  than it took in, but it may pay the wrong people. Each user's safety rests on P4, so on A1/A2.
+* **The circuit's correctness** (A3), tested only.
+* **Liveness** (an honest user can always withdraw) is **still not proven**. Known lock-up vectors:
+  * *non-canonical commitment* (`c ≥ r` stored at deposit would make every later withdrawal fail): **handled**
+    by the deposit check in R (§4.3) and the must-fail test in PR1
+  * *duplicate commitment* (the second deposit of the same `c` could never be withdrawn): **handled** by the
+    deposit check in R and PR1
+  * *zero commitment* (indistinguishable from an empty slot): **handled** by the deposit check in R and PR1
+  * *stale proofs*: any deposit between proving and withdrawing invalidates the proof (re-prove). Not handled
+    (Option D declined)
+  * *capacity*: 8 deposits ever, then the pool accepts no more (by design)
+* Compute limits, and bytecode equivalence for the pool (expected NOT PROVEN, recorded).
+
+---
+
+## 6. Owner decisions (2026-12-08)
+1. P1–P4, V1, V2 approved; **V3 added** (vault authorization); **canonical-deposit rule added** to R and PR1.
+2. A1/A2 stay hypotheses (structure of `Prop`s); no axioms.
+3. N = 8, denom = 0.1 SOL, no admin, no init.
+4. Option D: **no**.
+5. §4.3 R gets its own approval round, in Lean, before any Phase 4 code.
+6. elan approved now; Solana CLI 4.x at the start of Phase 3 (current version recorded first).
+7. NV3a binder fix (type-check), as proposed.
+8. Clarifications: P2 = pool-level solvency only; the `< r` check is part of the concrete `verify` (P1 is about
+   bytes); deposit rejects `c = 0` and duplicate commitments (in R and PR1).
