@@ -73,6 +73,8 @@ test('the same proof against a changed commitment list or deposit count is rejec
 
 test('a recipient half or nullifier at or above r is refused before any curve call', async () => {
   const R = Buffer.from('73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001', 'hex');
-  const r = await run(withInputs(i => { R.copy(i, at(N + 1)); }));
-  assert.deepEqual(r.err, custom(2));
+  for (const k of [N + 1, N + 2, N + 3]) {   // nullifier, recipient[0..16], recipient[16..32]
+    const r = await run(withInputs(i => { R.copy(i, at(k)); }));
+    assert.deepEqual(r.err, custom(2), `input ${k}`);
+  }
 });
