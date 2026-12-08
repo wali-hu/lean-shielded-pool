@@ -19,3 +19,7 @@ open PoolProgram.Examples
 #print axioms nv_r_a3
 #print axioms nv_r_fresh
 #print axioms nv_rb
+
+-- The forked lean-svm's BLS12-381 syscall model (opaque curve functions, no new axiom).
+#print axioms LeanSVM.sysCurveGroupOp_spec
+#print axioms LeanSVM.sysCurvePairingMap_spec

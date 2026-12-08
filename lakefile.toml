@@ -1,13 +1,20 @@
 name = "lean-shielded-pool"
 version = "0.1.0"
-defaultTargets = ["Pool", "Vault"]
+defaultTargets = ["Pool", "Vault", "Smoke"]
 
-# Lean Solana Kit (lsk) v0.2.0, pinned by commit. It brings toly's lean-svm compiler (pinned by the kit).
-# Phase 4 will point lean-svm at our fork (adds the BLS12-381 curve syscalls); see docs/RESEARCH.md §8.
+# Lean Solana Kit (lsk) v0.2.0, pinned by commit.
 [[require]]
 name = "lean-solana-kit"
 git = "https://github.com/MidTermDev/lean-solana-kit"
 rev = "490190a5da8e195a93a172203863c15a6e5abf7f"
+
+# lean-svm: our fork of toly's compiler at the commit lsk v0.2.0 pins (0b534f9) plus the BLS12-381 curve syscalls
+# (sol_curve_group_op, sol_curve_pairing_map; docs/RESEARCH.md §9.6). This root require overrides the lean-svm lsk
+# brings: Lake resolves the root package's requires first, so lsk's pin is never fetched.
+[[require]]
+name = "lean-svm"
+git = "https://github.com/wali-hu/lean-svm"
+rev = "47a33795466d7b06a571283168a1372e5590a04b"
 
 # The shielded pool's model and its frozen theorem statements (pure Lean, no bytes, no curve).
 [[lean_lib]]
@@ -16,6 +23,10 @@ name = "Pool"
 # The Phase 3 vault warm-up: its frozen statements, the program, and their proofs (over lean-svm's machine state).
 [[lean_lib]]
 name = "Vault"
+
+# Phase 4c step 1: a tiny Groth16 (BLS12-381) verifier, the fork's check against the validator (scripts/test-smoke.sh).
+[[lean_lib]]
+name = "Smoke"
 
 # Written by scripts/prove-bytecode.sh (lsk prove's steps): a build as a Lean definition, and the theorem that it
 # refines its source's entrypoint. Not a default target.
