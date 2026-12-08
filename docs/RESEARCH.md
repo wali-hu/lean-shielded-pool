@@ -611,6 +611,16 @@ Foundation's lockfile at `afbb92d`. Rules CR0–CR7 (SPEC §4.7) are `circuit/te
   commitment list (a later deposit) or deposit count is rejected by the pairing; a nullifier `= r` is refused first.
   MUL by a zero scalar (5 empty slots) works. The 12-input unrolled entrypoint needs `maxHeartbeats 2000000` to
   compile.
+* **Independent review** (a fresh reviewer given only SPEC §4.4/§4.7, §9.5 and the diff): **no soundness break
+  found**. Checked against the arkworks source: one-hot selector, the 3-bit gap (no wraparound: `index + 1 + gap ≤ 15
+  < r`), `com ≠ 0` (inverse constraint), sponge = `perm([0, a, b])[1]` with no length prefix, setup mode changes only
+  witness values, the encoding. Follow-ups done: the test profile turns debug assertions off so every must-fail
+  case also proves that a proof from the bad witness does not verify (12 such proofs, all rejected; before, the
+  prover's `debug_assert` stopped them); the validator test covers both recipient halves `= r`, not only the
+  nullifier; the CR0 vector was re-fetched from upstream `afbb92d` and matches byte for byte. Known limits, kept:
+  `com ≠ 0` and the one-hot sum cannot be made to fail alone with an honest witness generator (that needs a Poseidon
+  preimage of 0); must-fail cases use honest-generator witnesses, not arbitrary assignments. The 3-bit gap makes
+  honest proofs impossible if `depositCount > index + 8`; the program caps the count at N = 8 (R's `Decodes`).
 
 ---
 
