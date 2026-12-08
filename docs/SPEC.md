@@ -4,7 +4,7 @@ Status: **FROZEN 2026-12-08** (approved by the owner, with V3, the canonical-inp
 hardening). `lake build` type-checks every statement. Phase 4a (2026-12-09): P1–P4 and all eight non-vacuity
 obligations are proven, no `sorry`, only the three standard axioms (`scripts/check-axioms.sh`).
 `scripts/check-frozen.sh` fails if any frozen statement changes. Hashes are in `scripts/frozen.sha256`, which may only
-be regenerated after a new owner approval. §4.3 (refinement R) is **not** frozen yet: it gets its own approval round.
+be regenerated after a new owner approval. §4.3 (refinement R) was approved and **frozen on 2026-12-09**.
 
 The Lean files are the source of truth. This document explains them.
 
@@ -144,7 +144,7 @@ else's deposit or withdrawing a note that never existed. **Individual safety com
 A1/A2). Pool-level solvency comes from P2, with no assumption.** If A1 fails (for example, if BLS12-381 were broken
 too), P2 still holds but P4 says nothing.
 
-### 4.3 Program ↔ model refinement (**R written in Lean 2026-12-09; awaiting owner approval, then frozen**)
+### 4.3 Program ↔ model refinement (**R FROZEN 2026-12-09**, owner approval incl. T6 and decisions 1–5)
 
 R is in [`Pool/Refinement.lean`](../Pool/Refinement.lean) (`DepositRefines`, `WithdrawRefines`, `Refines`),
 its non-vacuity in [`Pool/RefinementExamples.lean`](../Pool/RefinementExamples.lean) and
@@ -266,8 +266,12 @@ iff `2x+1` is listed and `2x` is the nullifier (sound, not private).
 2. A1/A2 stay hypotheses (structure of `Prop`s); no axioms.
 3. N = 8, denom = 0.1 SOL, no admin, no init.
 4. Option D: **no**.
-5. §4.3 R gets its own approval round, in Lean, before any Phase 4 code.
+5. §4.3 R gets its own approval round, in Lean, before any Phase 4 code. **Approved and frozen 2026-12-09**, with T6
+   and decisions: R per handler (entrypoint dispatch tested only; Phase 5 will try a dispatch theorem), routine may
+   use memory below the input region, P1–P4 corollary with the program, (b) with the accept-all verifier.
 6. elan approved now; Solana CLI 4.x at the start of Phase 3 (current version recorded first).
 7. NV3a binder fix (type-check), as proposed.
 8. Clarifications: P2 = pool-level solvency only; the `< r` check is part of the concrete `verify` (P1 is about
    bytes); deposit rejects `c = 0` and duplicate commitments (in R and PR1).
+9. Circuit toolchain: arkworks 0.5 (`ark-groth16`, `ark-bls12-381`, `ark-r1cs-std`, `ark-crypto-primitives`),
+   Poseidon reference parameters `poseidonperm_x5_255_3`, exact versions pinned in `Cargo.lock` (2026-12-09).

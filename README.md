@@ -17,7 +17,7 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
-| 4. Shielded pool | in progress: **P1–P4 proven on the model** (with non-vacuity); refinement R stated (draft); program next |
+| 4. Shielded pool | in progress: **P1–P4 proven on the model** (with non-vacuity); refinement R stated and frozen; program next |
 | 5. Adversarial review | planned |
 | 6. Demo | planned |
 
@@ -85,7 +85,7 @@ bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test
 | `Pool/Buggy.lean` | one deliberately buggy rule set per property |
 | `Pool/Examples.lean` | concrete examples and non-vacuity obligations |
 | `Pool/Theorems.lean` | proofs of P1–P4 and of the non-vacuity obligations |
-| `Pool/Refinement*.lean` | refinement R (program ↔ model) over the 528-byte pool account: statement (draft, awaiting approval), a buggy handler, non-vacuity |
+| `Pool/Refinement*.lean` | refinement R (program ↔ model) over the 528-byte pool account: statement (frozen), a buggy handler, non-vacuity |
 | `Vault/Spec.lean` | the vault warm-up's properties |
 | `Vault/Program.lean` | the vault program (init, withdraw) |
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
