@@ -247,6 +247,24 @@ iff `2x+1` is listed and `2x` is the nullifier (sound, not private).
 | PR6 | exact lamports (refinement) | pool −denom, recipient +denom | recipient account = pool account; recipient not writable |
 | PR7 | compute | withdraw ≤ 200k CU (estimate ≈ 122k for the curve ops) | — (measured, not proven) |
 
+### 4.7 Circuit rules (Phase 4c step 2, `circuit/`, arkworks 0.5; tested, not proven)
+
+`H(a, b) = poseidonperm_x5_255_3([0, a, b])[1]` (BLS12-381 scalar field, reference parameters; §6 decision 9).
+`com(x) = H(1, x)`, `nf(x) = H(2, x)`. Public inputs, in this order, each a 32-byte big-endian scalar `< r`:
+`slot[0..8]`, `depositCount`, `nullifier`, `recipient[0..16]`, `recipient[16..32]` (12 in all; a half is its 16
+bytes in the low half of the scalar, as the Foundation's `address_halves`). Witness: `x`, index `i`.
+
+| # | Rule | Must succeed | Must fail (no valid proof, or the proof does not verify) |
+|---|---|---|---|
+| CR0 | toolchain compatible with the deployed verifier | the Foundation's vector reproduced byte for byte (proof, inputs, key) from their circuit and seed | — |
+| CR1 | `H` is the reference Poseidon | `H(1, 2)` = `0x51f3…ddc4` (reference test vector, `perm([0,1,2])[1]`) | — |
+| CR2 | membership: `slot[i] = com(x)` with `0 ≤ i < 8` | honest proof for each filled slot | commitment not in the list; wrong secret |
+| CR3 | `i < depositCount` | `i = depositCount − 1` | `i ≥ depositCount` (even if `slot[i]` holds `com(x)`) |
+| CR4 | an empty slot (`0`) is never a member: `com(x) ≠ 0` enforced | — | a claim on a slot holding `0` (even with `depositCount` covering it) |
+| CR5 | `nullifier = nf(x)` | honest proof | wrong nullifier (e.g. `nf(x) + 1`, or another note's `nf`) |
+| CR6 | recipient bound, each half `< 2¹²⁸` | honest proof | proof made for recipient A checked with recipient B |
+| CR7 | output format §9.5 (RESEARCH) | proof `−A‖B‖C` (384 B), key `α‖β‖γ‖δ‖ic[0..=12]` (1,920 B), 12 × 32 B inputs; one real proof accepted on `solana-test-validator` by a Lean verifier with this key | the same proof with another recipient, on the validator |
+
 ---
 
 ## 5. What this project does **not** prove (stated up front)
