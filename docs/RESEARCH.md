@@ -621,6 +621,16 @@ Foundation's lockfile at `afbb92d`. Rules CR0–CR7 (SPEC §4.7) are `circuit/te
   `com ≠ 0` and the one-hot sum cannot be made to fail alone with an honest witness generator (that needs a Poseidon
   preimage of 0); must-fail cases use honest-generator witnesses, not arbitrary assignments. The 3-bit gap makes
   honest proofs impossible if `depositCount > index + 8`; the program caps the count at N = 8 (R's `Decodes`).
+* **ZK hygiene** (owner request after a public finding where a ZK backend did not hide the witness by default):
+  before, the committed proof was made with a fixed prover seed (`PROVE_SEED = 1`, the tests with 99), so its
+  blinding was public, and `withdraw.json` exported the demo secrets and the withdrawn index. Now `crate::prove` draws
+  `(r, s)` from `OsRng` (ark-std's `getrandom` feature: adds `getrandom 0.2.17` and `wasi`, pinned in `Cargo.lock`) on
+  every call; the setup seed feeds only `export::setup`; the export carries no secret or index, and its secrets are
+  31-byte values (the old 6-digit ones could be brute-forced from the commitments). Rules ZK1–ZK3
+  (`circuit/tests/zk_hygiene.rs`, 4 tests), each caught by a mutant: putting the seeded prover back fails ZK1 and
+  both ZK3 tests; putting a secret back in the JSON fails ZK2. The committed-vector test (CR7) now checks every field
+  but the proof byte for byte, and that the committed proof verifies. Zero knowledge itself is tested, not proven
+  (SPEC §5).
 
 ---
 
