@@ -1,6 +1,7 @@
--- Read by scripts/check-axioms.sh: every pool theorem and non-vacuity obligation, with the axioms it depends on.
+-- Read by scripts/check-axioms.sh: every pool theorem and non-vacuity obligation (model and program), with the axioms it depends on.
 import Pool.Theorems
 import Pool.RefinementTheorems
+import Pool.VerifierFrame
 open Pool
 #print axioms nullifier_once
 #print axioms withdrawn_le_deposited
@@ -19,6 +20,16 @@ open PoolProgram.Examples
 #print axioms nv_r_a3
 #print axioms nv_r_fresh
 #print axioms nv_rb
+
+open PoolProgram
+-- The deployed verifier routine: A3's frame half, its guard, and A3 from its answer half alone.
+#print axioms verify_frame
+#print axioms verify_inputs_apart
+#print axioms guard_of_layout
+#print axioms a3_of_answer
+#print axioms verify_refuses_heap_pool
+#print axioms verify_refuses_scratch_nullifier
+#print axioms verify_refuses_wrapping_proof
 
 -- The forked lean-svm's BLS12-381 syscall model (opaque curve functions, no new axiom).
 #print axioms LeanSVM.sysCurveGroupOp_spec
