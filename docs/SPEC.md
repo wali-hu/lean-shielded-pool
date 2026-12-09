@@ -304,6 +304,12 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
 * **"Only the depositor can withdraw their note."** That is a *knowledge* property (whoever makes a proof knows the
   secret), stronger than A1. Front-running is prevented by binding the recipient (P3), not proven against a
   malleable proof system.
+* **Post-quantum security of P4.** P4 rests on A1, which for the deployed verifier is Groth16's soundness over
+  BLS12-381: a classical, pairing-based assumption, **not post-quantum**. An attacker who can compute discrete
+  logarithms (for example with a large quantum computer) could forge proofs, so P4 would fail. P1–P3 hold for any
+  verifier, so they are unaffected; P2 still bounds what the pool pays out in total. A2 (binding of the Poseidon
+  commitment) is a hash assumption, not a discrete-log one. Moving to a post-quantum verifier (§5 future work)
+  changes no theorem, because the verifier is a parameter.
 * **Individual safety without A1/A2.** P2 is about the pool as a whole. **If the proof system breaks, notes can be
   stolen** (an attacker withdraws other people's deposits) **while P2 still holds**: the pool never pays out more
   than it took in, but it may pay the wrong people. Each user's safety rests on P4, so on A1/A2.
@@ -339,10 +345,22 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
   routine follows from its answer half alone (`a3_of_answer`). **Not proven:** that its answer is `V.verify` of the
   decoded inputs (the Groth16 arithmetic, the syscalls' curve functions, the verifying key, the circuit); that is
   tested on the validator (PR4, PR5, `scripts/test-pool.sh`). So R and the history corollary cover the deployed
-  withdraw **given** that answer half, and no longer rest on an unsatisfiable hypothesis. Lean has no successful
-  run of the deployed routine (its curve functions are opaque), so `verify_frame` and `a3_of_answer` have no Lean
-  witness for it; its successful runs are shown on the validator only (PR4, PR6).
-* Compute limits, and bytecode equivalence for the pool (expected NOT PROVEN, recorded).
+  withdraw **given** that answer half, and no longer rest on an unsatisfiable hypothesis. (The A3 row of §2's trust
+  table still reads "hypothesis of R, plus tests"; that table is frozen and left as is: this bullet is the current
+  account of A3 for the deployed routine.) Lean has no successful run of the deployed routine (its curve functions
+  are opaque), so `verify_frame` and `a3_of_answer` have no Lean witness for it; its successful runs are shown on
+  the validator only (PR4, PR6).
+* Compute limits (tested: PR7), and bytecode equivalence for the pool: **NOT PROVEN** (the check ran out of memory;
+  docs/UPSTREAM-ISSUES.md).
+
+### 5.1 Future work, not built
+
+* **A multi-transaction verifier** (for example a STARK, whose proof does not fit one transaction even at v1's
+  4,096 bytes; RESEARCH §8.2). Its proof would be uploaded in chunks over several transactions, then checked. To
+  keep P3/P4's binding, the design must: keep the proof buffer in a PDA seeded by the **signer and the nullifier**,
+  so no one else can write a chunk into it (a swapped chunk makes the final check fail, it cannot change whose proof
+  it is); and keep the **recipient a public input** of the proof, so a front-run of the last step can only pay the
+  recipient the proof binds. Not built; nothing in this project models or proves it.
 
 ---
 

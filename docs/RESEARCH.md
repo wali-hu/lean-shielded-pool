@@ -326,6 +326,17 @@ activation read directly from **mainnet and devnet RPC** (`getAccountInfo` on ea
 | **STARK / FRI (hash-based)** | `sol_sha256`, `sol_keccak256`, `sol_blake3` | ✅ | measured ≈ 249 CU per proof byte, so ≈ 1.1M CU for a 4.4 KB proof ([eprint 2025/1741](https://eprint.iacr.org/2025/1741)) | Transparent and **plausibly post-quantum**, but the proof is far bigger than one transaction (1,232 bytes), so it must be uploaded in chunks to an account, and it uses nearly a whole block's per-transaction CU. **Not feasible for a minimal PoC.** No production Solana STARK verifier found |
 | Signature precompiles (Ed25519, secp256k1, secp256r1) | precompiles | ✅ | — | Signatures, not ZK proofs. Not applicable |
 
+**Correction (2026-12-09): v1 transactions allow up to 4,096 bytes.** The STARK row's "1,232 bytes" is the limit
+for legacy and v0 transactions (`PACKET_DATA_SIZE` = 1280 − 40 − 8 = 1232 in solana-sdk's `packet` crate). The v1
+transaction format, SIMD-0385 (status: Activated), allows **4,096 bytes** ("transaction size | 4096 | 1232" in its
+constraints table; also SIMD-0296, "Larger Transaction Size"), and solana-sdk's v1 message module sets
+`MAX_TRANSACTION_SIZE: usize = 4096`. Checked in the SIMD repository and solana-sdk source, not on a cluster: the
+activation slot and whether our local Agave 4.4.2 validator accepts v1 transactions are not checked here.
+**Conclusion unchanged:** a ≈ 4.4 KB STARK proof still exceeds 4,096 bytes before any signature, account or
+instruction overhead, so it still needs a chunked upload over at least two transactions, and its ≈ 1.1M CU still
+uses nearly a whole transaction's budget. A multi-transaction verifier needs its proof buffer bound to one signer
+(SPEC §5.1).
+
 **Decision for the deployed demo: Groth16 over BLS12-381.** It is the only general-purpose option that fits in a
 transaction today. Because the verifier is a parameter, moving to a STARK verifier later changes no theorem.
 
