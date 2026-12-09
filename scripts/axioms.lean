@@ -3,6 +3,7 @@ import Pool.Theorems
 import Pool.RefinementTheorems
 import Pool.ProgramHistory
 import Pool.VerifierFrame
+import Pool.Dispatch
 open Pool
 #print axioms nullifier_once
 #print axioms withdrawn_le_deposited
@@ -43,6 +44,11 @@ open PoolProgram
 #print axioms verify_refuses_heap_pool
 #print axioms verify_refuses_scratch_nullifier
 #print axioms verify_refuses_wrapping_proof
+-- The entrypoint's dispatch (PR8): every success is one handler's, and the right shape runs exactly that handler.
+#print axioms entrypoint_ok
+#print axioms entrypoint_count
+#print axioms entrypoint_deposit
+#print axioms entrypoint_withdraw
 
 -- The forked lean-svm's BLS12-381 syscall model (opaque curve functions, no new axiom).
 #print axioms LeanSVM.sysCurveGroupOp_spec
