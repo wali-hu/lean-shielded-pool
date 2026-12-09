@@ -1,0 +1,339 @@
+// PR1–PR7 (docs/SPEC.md §4.6) against solana-test-validator: the shielded pool program (build/pool.so) with real
+// Groth16 proofs from circuit/ (`circuit/target/release/pool`, fresh OsRng blinding on every proof). No mocks.
+// Run through scripts/test-pool.sh, which starts the validator with two copies of build/pool.so: POOL_ID (the
+// program under test) and OTHER_ID (a different program, for pools it does not own).
+// Keypairs and note secrets are generated in memory; none is written to disk.
+//
+// Errors (custom): 2 an input not below r, 3 a curve syscall failed, 4 proof rejected, 5 zero commitment,
+// 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction,
+  LAMPORTS_PER_SOL as SOL } from '@solana/web3.js';
+
+const c = new Connection(process.env.RPC!, 'confirmed');
+const POOL = new PublicKey(process.env.POOL_ID!);
+const OTHER = new PublicKey(process.env.OTHER_ID!);
+const PROVER = process.env.PROVER ?? 'circuit/target/release/pool';
+const payer = Keypair.generate();   // pays every fee, so depositors' and recipients' balances move by exactly denom
+const DENOM = 100_000_000;
+const SIZE = 528;
+const R = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001n;
+
+// ---- transactions ----
+async function fund(k: PublicKey, lamports: number) {
+  const sig = await c.requestAirdrop(k, lamports);
+  await c.confirmTransaction({ signature: sig, ...(await c.getLatestBlockhash()) });
+}
+/** Sends without preflight, so a refused transaction lands on chain; returns its error and compute units. */
+async function run(ixs: TransactionInstruction[], signers: Keypair[]): Promise<{ err: unknown; cu: number }> {
+  const tx = new Transaction().add(...ixs);
+  tx.feePayer = payer.publicKey;
+  const bh = await c.getLatestBlockhash();
+  tx.recentBlockhash = bh.blockhash;
+  tx.sign(payer, ...signers);
+  const sig = await c.sendRawTransaction(tx.serialize(), { skipPreflight: true });
+  await c.confirmTransaction({ signature: sig, ...bh });
+  const got = await c.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
+  return { err: got!.meta!.err, cu: got!.meta!.computeUnitsConsumed! };
+}
+const send = async (ixs: TransactionInstruction[], signers: Keypair[]) => (await run(ixs, signers)).err;
+const ixErr = (e: unknown) => ({ InstructionError: [0, e] });
+const custom = (n: number) => ixErr({ Custom: n });
+async function ok(ixs: TransactionInstruction[], signers: Keypair[]) { assert.equal(await send(ixs, signers), null); }
+
+const bal = (p: PublicKey) => c.getBalance(p);
+const data = async (p: PublicKey) => (await c.getAccountInfo(p))!.data;
+
+// ---- the pool account ----
+/** A new account of `space` bytes owned by `program`, holding the rent-exempt minimum. */
+async function newPool(program = POOL, space = SIZE): Promise<PublicKey> {
+  const p = Keypair.generate();
+  const lamports = await c.getMinimumBalanceForRentExemption(space);
+  await ok([SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: p.publicKey,
+    lamports, space, programId: program })], [p]);
+  return p.publicKey;
+}
+type Decoded = { dc: number; wc: number; commitments: Buffer[]; nullifiers: Buffer[]; slots: Buffer };
+async function decode(pool: PublicKey): Promise<Decoded> {
+  const d = await data(pool);
+  assert.equal(d.length, SIZE);
+  const dc = Number(d.readBigUInt64LE(0)), wc = Number(d.readBigUInt64LE(8));
+  const slot = (k: number) => d.subarray(16 + 32 * k, 48 + 32 * k);
+  const nslot = (k: number) => d.subarray(272 + 32 * k, 304 + 32 * k);
+  // Decodes (SPEC §4.3): counts ≤ 8, slots past each count all zero.
+  assert.ok(dc <= 8 && wc <= 8);
+  for (let k = dc; k < 8; k++) assert.deepEqual(slot(k), Buffer.alloc(32));
+  for (let k = wc; k < 8; k++) assert.deepEqual(nslot(k), Buffer.alloc(32));
+  return { dc, wc, commitments: [...Array(dc).keys()].map(slot), nullifiers: [...Array(wc).keys()].map(nslot),
+    slots: Buffer.from(d.subarray(16, 272)) };
+}
+
+// ---- notes and proofs (circuit/) ----
+type Note = { secret: string; com: Buffer; nf: Buffer };
+function note(): Note {
+  const secret = randomBytes(31).toString('hex');
+  const [com, nf] = execFileSync(PROVER, ['note', secret]).toString().trim().split(' ');
+  return { secret, com: Buffer.from(com, 'hex'), nf: Buffer.from(nf, 'hex') };
+}
+/** A fresh proof that `n` (deposited at `index`) is withdrawn to `recipient`, against the pool as it is now. */
+async function prove(pool: PublicKey, n: Note, recipient: PublicKey): Promise<Buffer> {
+  const d = await decode(pool);
+  const index = d.commitments.findIndex(x => x.equals(n.com));
+  assert.ok(index >= 0, 'note not in the pool');
+  return Buffer.from(execFileSync(PROVER, ['prove', n.secret, String(index), String(d.dc),
+    recipient.toBuffer().toString('hex'), d.slots.toString('hex')]).toString().trim(), 'hex');
+}
+const be32 = (x: bigint) => Buffer.from(x.toString(16).padStart(64, '0'), 'hex');
+const num = (b: Buffer) => BigInt('0x' + b.toString('hex'));
+
+// ---- instructions ----
+type Meta = { pubkey: PublicKey; isSigner: boolean; isWritable: boolean };
+function depositIx(pool: PublicKey, depositor: PublicKey, cm: Buffer,
+    o: { sign?: boolean; poolWritable?: boolean; sys?: PublicKey } = {}) {
+  const keys: Meta[] = [
+    { pubkey: pool, isSigner: false, isWritable: o.poolWritable ?? true },
+    { pubkey: depositor, isSigner: o.sign ?? true, isWritable: true },
+    { pubkey: o.sys ?? SystemProgram.programId, isSigner: false, isWritable: false }];
+  return new TransactionInstruction({ programId: POOL, data: Buffer.concat([Buffer.from([0]), cm]), keys });
+}
+function withdrawIx(pool: PublicKey, recipient: PublicKey, nf: Buffer, proof: Buffer,
+    o: { recipientWritable?: boolean } = {}) {
+  const keys: Meta[] = [
+    { pubkey: pool, isSigner: false, isWritable: true },
+    { pubkey: recipient, isSigner: false, isWritable: o.recipientWritable ?? true }];
+  return new TransactionInstruction({ programId: POOL, data: Buffer.concat([Buffer.from([1]), nf, proof]), keys });
+}
+async function depositor(): Promise<Keypair> { const k = Keypair.generate(); await fund(k.publicKey, SOL); return k; }
+/** Deposits `n` into `pool` from a fresh depositor. */
+async function deposit(pool: PublicKey, n: Note) {
+  const d = await depositor();
+  await ok([depositIx(pool, d.publicKey, n.com)], [d]);
+}
+/** A program-owned pool holding the given notes. */
+async function poolWith(notes: Note[]): Promise<PublicKey> {
+  const p = await newPool();
+  for (const n of notes) await deposit(p, n);
+  return p;
+}
+/** A refused instruction changes nothing: same data, same balances. */
+async function unchanged(accounts: PublicKey[], f: () => Promise<void>) {
+  const before = await Promise.all(accounts.map(async a => [await bal(a), (await c.getAccountInfo(a))?.data]));
+  await f();
+  const after = await Promise.all(accounts.map(async a => [await bal(a), (await c.getAccountInfo(a))?.data]));
+  assert.deepEqual(after, before);
+}
+
+test('setup', async () => { await fund(payer.publicKey, 500 * SOL); });
+
+// ---- PR1: deposit ----
+test('PR1 must succeed: 1st…8th deposit of distinct canonical non-zero commitments, exactly denom each', async () => {
+  const pool = await newPool();
+  assert.deepEqual(await data(pool), Buffer.alloc(SIZE));          // a fresh pool is the model's init
+  const notes = [...Array(8)].map(note);
+  for (const [k, n] of notes.entries()) {
+    assert.ok(0n < num(n.com) && num(n.com) < R);
+    const d = await depositor();
+    const [bd, bp] = [await bal(d.publicKey), await bal(pool)];
+    const { err, cu } = await run([depositIx(pool, d.publicKey, n.com)], [d]);
+    assert.equal(err, null);
+    assert.equal(await bal(d.publicKey), bd - DENOM);
+    assert.equal(await bal(pool), bp + DENOM);
+    const st = await decode(pool);
+    assert.equal(st.dc, k + 1); assert.equal(st.wc, 0);
+    assert.deepEqual(st.commitments, notes.slice(0, k + 1).map(x => x.com));
+    if (k === 0) console.log(`deposit: ${cu} CU (transaction)`);
+  }
+});
+
+test('PR1 must fail: 9th deposit (pool full)', async () => {
+  const pool = await poolWith([...Array(8)].map(note));
+  const d = await depositor();
+  await unchanged([pool, d.publicKey], async () =>
+    assert.deepEqual(await send([depositIx(pool, d.publicKey, note().com)], [d]), custom(7)));
+});
+
+test('PR1 must fail: commitment ≥ r (c = r, c = r + 1, c = 2^256 − 1)', async () => {
+  const pool = await poolWith([note()]);
+  const d = await depositor();
+  for (const x of [R, R + 1n, (1n << 256n) - 1n])
+    await unchanged([pool, d.publicKey], async () =>
+      assert.deepEqual(await send([depositIx(pool, d.publicKey, be32(x))], [d]), custom(2)));
+  // r − 1 is canonical (and fresh, non-zero): accepted.
+  await ok([depositIx(pool, d.publicKey, be32(R - 1n))], [d]);
+});
+
+test('PR1 must fail: zero commitment', async () => {
+  const pool = await poolWith([note()]);
+  const d = await depositor();
+  await unchanged([pool, d.publicKey], async () =>
+    assert.deepEqual(await send([depositIx(pool, d.publicKey, Buffer.alloc(32))], [d]), custom(5)));
+});
+
+test('PR1 must fail: a commitment already stored (second deposit of the same c, any slot)', async () => {
+  const [a, b] = [note(), note()];
+  const pool = await poolWith([a, b]);
+  const d = await depositor();
+  for (const n of [a, b])
+    await unchanged([pool, d.publicKey], async () =>
+      assert.deepEqual(await send([depositIx(pool, d.publicKey, n.com)], [d]), custom(6)));
+});
+
+test('PR1 must fail: depositor not a signer', async () => {
+  const pool = await newPool(), d = await depositor();
+  await unchanged([pool, d.publicKey], async () =>
+    assert.deepEqual(await send([depositIx(pool, d.publicKey, note().com, { sign: false })], []),
+      ixErr('MissingRequiredSignature')));
+});
+
+test('PR1 must fail: pool not owned by the program (another program, the System program)', async () => {
+  const d = await depositor();
+  for (const p of [await newPool(OTHER), await newPool(SystemProgram.programId)])
+    await unchanged([p, d.publicKey], async () =>
+      assert.deepEqual(await send([depositIx(p, d.publicKey, note().com)], [d]), ixErr('IllegalOwner')));
+});
+
+test('PR1 must fail: pool of the wrong size (527, 529 bytes); pool not writable', async () => {
+  const d = await depositor();
+  for (const p of [await newPool(POOL, 527), await newPool(POOL, 529)])
+    await unchanged([p, d.publicKey], async () =>
+      assert.deepEqual(await send([depositIx(p, d.publicKey, note().com)], [d]), ixErr('InvalidAccountData')));
+  const p = await newPool();
+  await unchanged([p, d.publicKey], async () =>
+    assert.deepEqual(await send([depositIx(p, d.publicKey, note().com, { poolWritable: false })], [d]),
+      ixErr('InvalidAccountData')));
+});
+
+test('PR1 must fail: third account not the System program', async () => {
+  const pool = await newPool(), d = await depositor();
+  await unchanged([pool, d.publicKey], async () =>
+    assert.deepEqual(await send([depositIx(pool, d.publicKey, note().com, { sys: Keypair.generate().publicKey })],
+      [d]), ixErr('IncorrectProgramId')));
+});
+
+// ---- PR2: nullifier once ----
+test('PR2 must succeed / must fail: first withdrawal with nf; the same nf again, even with a fresh valid proof', async () => {
+  const [a, b] = [note(), note()];
+  const pool = await poolWith([a, b]);
+  const r1 = Keypair.generate().publicKey, r2 = Keypair.generate().publicKey;
+  await ok([withdrawIx(pool, r1, a.nf, await prove(pool, a, r1))], []);
+  const fresh = await prove(pool, a, r2);
+  await unchanged([pool, r2], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r2, a.nf, fresh)], []), custom(8)));
+});
+
+// ---- PR3: count ----
+test('PR3 must fail: withdraw from an empty pool, and once every deposit is withdrawn', async () => {
+  const empty = await newPool(), r = Keypair.generate().publicKey;
+  await unchanged([empty, r], async () =>
+    assert.deepEqual(await send([withdrawIx(empty, r, note().nf, randomBytes(384))], []), custom(9)));
+  const a = note(), pool = await poolWith([a]);
+  const proof = await prove(pool, a, r);
+  await ok([withdrawIx(pool, r, a.nf, proof)], []);
+  await unchanged([pool, r], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r, note().nf, proof)], []), custom(9)));
+});
+
+test('PR3 must succeed: all 8 notes withdrawn; the pool is back to its rent-exempt minimum', async () => {
+  const notes = [...Array(8)].map(note);
+  const pool = await poolWith(notes);
+  const rent = await c.getMinimumBalanceForRentExemption(SIZE);
+  assert.equal(await bal(pool), rent + 8 * DENOM);
+  for (const [k, n] of [...notes.entries()].reverse()) {
+    const r = Keypair.generate().publicKey;
+    await ok([withdrawIx(pool, r, n.nf, await prove(pool, n, r))], []);
+    assert.equal(await bal(r), DENOM);
+    assert.equal((await decode(pool)).wc, 8 - k);
+  }
+  assert.equal(await bal(pool), rent);
+  assert.deepEqual((await decode(pool)).nullifiers, [...notes].reverse().map(n => n.nf));
+});
+
+// ---- PR4: proof bound to commitments, nf, recipient ----
+test('PR4 must succeed / must fail: honest proof; another recipient, another nf, tampered A/B/C, stale list', async () => {
+  const [a, b] = [note(), note()];
+  const pool = await poolWith([a, b]);
+  const r1 = Keypair.generate().publicKey, r2 = Keypair.generate().publicKey;
+  const proof = await prove(pool, b, r1);
+  await unchanged([pool, r1, r2], async () => {
+    // Front-running: the proof is bound to r1.
+    assert.deepEqual(await send([withdrawIx(pool, r2, b.nf, proof)], []), custom(4));
+    // Another (unspent) nullifier.
+    assert.deepEqual(await send([withdrawIx(pool, r1, a.nf, proof)], []), custom(4));
+    // Tampered −A, B, C (one byte each): the points leave the curve (syscall error) or the pairing fails.
+    for (const at of [40, 96 + 100, 288 + 40]) {
+      const t = Buffer.from(proof); t[at] ^= 1;
+      const err = await send([withdrawIx(pool, r1, b.nf, t)], []);
+      assert.ok([3, 4].includes((err as any)?.InstructionError?.[1]?.Custom), JSON.stringify(err));
+    }
+  });
+  // Stale: a deposit after proving changes the public inputs.
+  await deposit(pool, note());
+  await unchanged([pool, r1], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r1, b.nf, proof)], []), custom(4)));
+  // Honest: re-proved against the current list, the withdrawal goes through.
+  await ok([withdrawIx(pool, r1, b.nf, await prove(pool, b, r1))], []);
+});
+
+// ---- PR5: canonical inputs ----
+test('PR5 must fail: nf + r as the first spend, and after nf was spent; inputs < r succeed', async () => {
+  // A third, unspent deposit keeps a withdrawal possible, so only the < r check can refuse `nf + r`.
+  const [a, b, x] = [note(), note(), note()];
+  const pool = await poolWith([a, b, x]);
+  const r = Keypair.generate().publicKey;
+  const pa = await prove(pool, a, r);
+  await unchanged([pool, r], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r, be32(num(a.nf) + R), pa)], []), custom(2)));
+  await ok([withdrawIx(pool, r, a.nf, pa)], []);
+  // b spent, then b's nf + r (same field element, different bytes) with a fresh valid proof.
+  const pb = await prove(pool, b, r);
+  await ok([withdrawIx(pool, r, b.nf, pb)], []);
+  const pb2 = await prove(pool, b, r);
+  await unchanged([pool, r], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r, be32(num(b.nf) + R), pb2)], []), custom(2)));
+  // Recipient halves ≥ r cannot be submitted: the program builds them from the 16-byte halves of the recipient's
+  // key (< 2^128 < r). The check itself is exercised by the withdraw smoke test (tests/withdraw-smoke.test.ts).
+});
+
+// ---- PR6: exact lamports ----
+test('PR6 must succeed: pool −denom, recipient +denom, the nullifier recorded, nothing else changed', async () => {
+  const [a, b] = [note(), note()];
+  const pool = await poolWith([a, b]);
+  const r = Keypair.generate().publicKey;
+  await fund(r, 12345678);
+  const before = await data(pool);
+  const [bp, br] = [await bal(pool), await bal(r)];
+  await ok([withdrawIx(pool, r, a.nf, await prove(pool, a, r))], []);
+  assert.equal(await bal(pool), bp - DENOM);
+  assert.equal(await bal(r), br + DENOM);
+  const expect = Buffer.from(before);
+  expect.writeBigUInt64LE(1n, 8);
+  a.nf.copy(expect, 272);
+  assert.deepEqual(await data(pool), expect);
+});
+
+test('PR6 must fail: recipient = pool; recipient not writable; pool not owned / wrong size', async () => {
+  const a = note(), pool = await poolWith([a]);
+  const r = Keypair.generate().publicKey;
+  const proof = await prove(pool, a, r);
+  await unchanged([pool, r], async () => {
+    assert.deepEqual(await send([withdrawIx(pool, pool, a.nf, proof)], []), ixErr('InvalidAccountData'));
+    assert.deepEqual(await send([withdrawIx(pool, r, a.nf, proof, { recipientWritable: false })], []),
+      ixErr('InvalidAccountData'));
+  });
+  for (const [p, e] of [[await newPool(OTHER), 'IllegalOwner'], [await newPool(POOL, 529), 'InvalidAccountData']] as const)
+    await unchanged([p, r], async () =>
+      assert.deepEqual(await send([withdrawIx(p, r, a.nf, proof)], []), ixErr(e)));
+});
+
+// ---- PR7: compute ----
+test('PR7: a withdrawal stays within 200k compute units', async () => {
+  const a = note(), pool = await poolWith([a, note(), note()]);
+  const r = Keypair.generate().publicKey;
+  const { err, cu } = await run([withdrawIx(pool, r, a.nf, await prove(pool, a, r))], []);
+  assert.equal(err, null);
+  console.log(`withdraw: ${cu} CU (transaction)`);
+  assert.ok(cu <= 200_000, `${cu} CU`);
+});

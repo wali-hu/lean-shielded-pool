@@ -1,6 +1,6 @@
 # Checks the Lean spec and proofs, and the circuit's rules (circuit/, cargo test), on every push and pull request
 # to main. Not run here (too heavy for CI; run locally, see README): bytecode proving (scripts/prove-bytecode.sh) and
-# the solana-test-validator tests (scripts/test-vault.sh, scripts/test-smoke.sh).
+# the solana-test-validator tests (scripts/test-vault.sh, scripts/test-smoke.sh, scripts/test-pool.sh).
 name: CI
 
 on:
