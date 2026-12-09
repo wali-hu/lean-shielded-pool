@@ -11,4 +11,5 @@ import Pool.Program
 import Pool.Bytes
 import Pool.ProgramLemmas
 import Pool.ProgramRefines
+import Pool.ProgramExamples
 import Pool.VerifierFrame
