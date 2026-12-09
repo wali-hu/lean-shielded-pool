@@ -5,14 +5,18 @@
 //! The recipient is a public input (two 16-byte halves) bound into the proof.
 //!
 //! The trusted setup in this crate is a local single-party setup from a fixed seed: anyone can forge proofs for
-//! it. **Demo only** (SPEC trust item T5).
+//! it. **Demo only** (SPEC trust item T5). The prover is different: [`prove`] draws Groth16's blinding scalars
+//! `(r, s)` from the operating system's CSPRNG on every call, never from a seed (zero knowledge, SPEC §4.7 ZK1–ZK3).
 
 pub mod encode;
 pub mod export;
 pub mod foundation;
 pub mod poseidon;
 
-use ark_bls12_381::Fr;
+use ark_bls12_381::{Bls12_381, Fr};
+use ark_groth16::{Groth16, Proof, ProvingKey};
+use ark_snark::SNARK;
+use ark_std::rand::rngs::OsRng;
 use ark_ff::{AdditiveGroup, BigInteger, Field, PrimeField};
 use ark_r1cs_std::{
     alloc::AllocVar,
@@ -49,6 +53,12 @@ impl Withdraw {
         v.extend(self.recipient);
         v
     }
+}
+
+/// The prover: a Groth16 proof of `w` whose blinding scalars `(r, s)` come fresh from the OS CSPRNG (`OsRng`) on
+/// every call. This is the only proving path for withdrawals; it takes no seed (rule ZK3).
+pub fn prove(pk: &ProvingKey<Bls12_381>, w: Withdraw) -> Result<Proof<Bls12_381>, SynthesisError> {
+    Groth16::<Bls12_381>::prove(pk, w, &mut OsRng)
 }
 
 /// The two public inputs of a 32-byte address: each holds 16 of its bytes, in order, in the low half of a
