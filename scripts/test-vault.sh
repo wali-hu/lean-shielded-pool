@@ -17,7 +17,8 @@ solana-test-validator --reset --quiet --ledger "$ledger" --rpc-port "$port" --fa
   --gossip-port $((port + 3)) --dynamic-port-range $((port + 201))-$((port + 401)) \
   --upgradeable-program "$1" "$so" none --upgradeable-program "$2" "$so" none > "$ledger/out.log" 2>&1 &
 v=$!
-trap 'kill $v 2>/dev/null; wait $v 2>/dev/null; rm -rf "$ledger"' EXIT
+# Exit with the tests' status, not that of waiting for the killed validator (143).
+trap 'st=$?; kill $v 2>/dev/null || true; wait $v 2>/dev/null || true; rm -rf "$ledger"; exit $st' EXIT
 i=0
 until solana -u "http://127.0.0.1:$port" cluster-version > /dev/null 2>&1; do
   i=$((i + 1)); [ $i -lt 120 ] || { cat "$ledger/out.log"; exit 1; }; sleep 1
