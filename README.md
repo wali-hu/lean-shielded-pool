@@ -73,7 +73,7 @@ to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`
 * **Not proven:** that `pool.so` refines its Lean source (the bytecode check ran out of memory; see
   [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md)); privacy/anonymity, and zero knowledge (only its hygiene is
   tested: ZK1–ZK3); "only the depositor can withdraw their note"; liveness; compute limits (tested: PR7); the
-  entrypoint's dispatch to the handlers (partly tested); the circuit (tested: CR0–CR7).
+  entrypoint's dispatch to the handlers (partly tested); the circuit (tested: CR0–CR8).
 
 P1–P4, V1–V3 and R each come with a concrete example satisfying their hypotheses and a deliberately buggy version
 of the rules for which they are proven **false**, so none of them can be true by saying nothing. The history
@@ -107,7 +107,7 @@ lake build 2>&1 | tee build.log && scripts/check-sorry.sh build.log   # no `sorr
 scripts/check-frozen.sh          # fails if any frozen theorem statement changed
 scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
-(cd circuit && cargo test --locked)                   # circuit rules CR0–CR7 and zero-knowledge hygiene ZK1–ZK3
+(cd circuit && cargo test --locked)                   # circuit rules CR0–CR8 (CR8: fuzzed, arbitrary witnesses) and ZK1–ZK3
 lake exe lean-svm build Pool.Program PoolProgram.entrypoint -o build/pool.so
 scripts/test-pool.sh             # pool rules PR1–PR7 on a fresh solana-test-validator (real proofs from circuit/)
 lake exe lean-svm build Smoke.Groth16 Smoke.Groth16.entrypoint -o build/groth16_smoke.so
@@ -140,7 +140,7 @@ bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB for the vault) and th
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |
 | `Smoke/Groth16.lean` | a tiny BLS12-381 Groth16 verifier (Foundation test vector), the fork's check on the validator |
 | `Smoke/Withdraw.lean` | generated verifier for our withdraw circuit's demo key (a real proof is checked on the validator) |
-| `circuit/` | the withdraw circuit and prover (Rust, arkworks 0.5, pinned by `Cargo.lock`); rules CR0–CR7 in `tests/rules.rs` |
+| `circuit/` | the withdraw circuit and prover (Rust, arkworks 0.5, pinned by `Cargo.lock`); rules CR0–CR7 in `tests/rules.rs`, CR8 (arbitrary-witness fuzzing) in `tests/fuzz.rs` |
 | `Proof/` | the vault's build as Lean, and the proof that it refines the source (generated) |
 | `tests/`, `scripts/` | validator tests; freeze, axiom and `sorry` checks, bytecode proof and test runners |
 | `.github/workflows/` | CI |
