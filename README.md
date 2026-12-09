@@ -8,7 +8,10 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 
 > **Work in progress. Not audited. Not for real funds.**
 > The vault warm-up is proven (V1–V3, and its build refines its source). The pool's model is proven (P1–P4 and
-> their non-vacuity); the on-chain pool program and its refinement proof come next.
+> their non-vacuity), and the pool program's handlers are proven to refine it, so P1–P4 hold for every history of
+> program runs, for every verifier routine meeting A3. For the deployed Groth16 routine, A3's frame half is proven
+> (it changes nothing in the input region); its answer half (it answers `V.verify` of the decoded inputs) is tested,
+> not proven ([SPEC §5](docs/SPEC.md)).
 
 ## Status
 
@@ -17,7 +20,7 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
-| 4. Shielded pool | in progress: **P1–P4 proven on the model** (with non-vacuity); refinement R stated and frozen; program next |
+| 4. Shielded pool | in progress: **P1–P4 proven on the model**; the program written, **R proven for it**, P1–P4 carried to every history of program runs; validator-tested (PR1–PR7) |
 | 5. Adversarial review | planned |
 | 6. Demo | planned |
 
@@ -31,6 +34,16 @@ proof system plugged in as the verifier; no curve appears in the model or the th
 * **P3** Only a proof the verifier accepts, for exactly the current commitments, nullifier and recipient, can withdraw.
 * **P4** Every withdrawal is backed by its own, really deposited note (so nobody can take someone else's deposit, given A1/A2).
 
+**Pool program** (`Pool/Program.lean`: deposit, withdraw, and the generated BLS12-381 Groth16 verifier
+`Pool/Verifier.lean`), **proven** to refine the model (`Pool/ProgramRefines.lean`): whenever a handler succeeds, its
+checks held, the model's `step` succeeds on the decoded instruction, the 528-byte pool account decodes to the result,
+exactly 0.1 SOL moved between exactly the two named accounts, and no other byte of the input changed. From that,
+**P1–P4 hold for every history of successful program runs** from a fresh pool account (`Pool/ProgramHistory.lean`),
+with withdrawals checked by any verifier routine meeting A3. For the deployed one, `Pool/VerifierFrame.lean` proves
+A3's frame half and that A3 follows from its answer half alone, which is tested.
+Each handler has a concrete successful run meeting every hypothesis (`Pool/ProgramExamples.lean`; the withdrawal is
+checked by a sound verifier, not an accept-all one).
+
 **Vault warm-up** (`Vault/Spec.lean`), **proven** in `Vault/Theorems.lean` for the real handlers: V1 funds are
 conserved by withdraw, V2 init touches no lamports, V3 only the stored owner can withdraw. Each has a concrete
 witness, and a buggy handler for which it is proven false. The compiled program (`build/vault.so`, sBPF v3) is proven
@@ -42,10 +55,14 @@ to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`
 * **A1/A2:** the proof system is sound, and commitments are binding. These are written as explicit hypotheses of
   P4, not as Lean axioms. P1–P3 don't use them. They are shown satisfiable by a concrete example.
 * **A3:** the deployed verifier and circuit do what the model's verifier says (tested, not proven), including
-  rejecting non-canonical public inputs.
+  rejecting non-canonical public inputs. R is proven for *every* verifier routine meeting A3. For the deployed one,
+  the frame half of A3 is proven (`verify_frame`); its answer is the part that is tested, not proven (SPEC §5).
+* **T6, T8:** the System program's `Transfer` moves exactly the amount asked; only the pool program writes the pool
+  account's data, which starts all zero (Solana's account rules).
 * The lean-svm compiler (and the curve syscalls we add to it), the sBPF model used by the bytecode prover, and the
   Groth16 trusted setup (a local, insecure demo setup).
-* Not covered at all: privacy/anonymity, "only the depositor can withdraw their note", liveness, compute limits.
+* Not covered at all: privacy/anonymity, "only the depositor can withdraw their note", liveness, compute limits;
+  the entrypoint's dispatch to the handlers is tested, not proven.
 
 Every theorem comes with a concrete example satisfying its hypotheses and a deliberately buggy version of the rules
 for which it is proven **false**, so no theorem can be true by saying nothing.
@@ -72,12 +89,14 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
 
 ```sh
 lake build                       # checks the spec and every proof (no `sorry`)
-scripts/check-axioms.sh          # P1–P4 and their non-vacuity use only Lean's three standard axioms
+scripts/check-axioms.sh          # P1–P4, R for the program, and their non-vacuity use only Lean's three standard axioms
 lake build 2>&1 | tee build.log && scripts/check-sorry.sh build.log   # no `sorry` beyond scripts/sorry-allowed.txt
 scripts/check-frozen.sh          # fails if any frozen theorem statement changed
 scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so and proves it refines the source (~2.5 GB RAM)
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
 (cd circuit && cargo test --locked)                   # circuit rules CR0–CR7 (Poseidon, membership, nullifier, recipient)
+lake exe lean-svm build Pool.Program PoolProgram.entrypoint -o build/pool.so
+scripts/test-pool.sh             # pool rules PR1–PR7 on a fresh solana-test-validator (real proofs from circuit/)
 lake exe lean-svm build Smoke.Groth16 Smoke.Groth16.entrypoint -o build/groth16_smoke.so
 lake exe lean-svm build Smoke.Withdraw Smoke.Withdraw.entrypoint -o build/withdraw_smoke.so
 scripts/test-smoke.sh            # Foundation vector + a real withdraw proof, through the forked syscalls, on the validator
@@ -97,6 +116,11 @@ bytecode proving (`prove-bytecode.sh`, ~10 min and ~2.5 GB) and the `solana-test
 | `Pool/Examples.lean` | concrete examples and non-vacuity obligations |
 | `Pool/Theorems.lean` | proofs of P1–P4 and of the non-vacuity obligations |
 | `Pool/Refinement*.lean` | refinement R (program ↔ model) over the 528-byte pool account: statement (frozen), a buggy handler, non-vacuity |
+| `Pool/Program.lean`, `Pool/Verifier.lean` | the pool program (deposit, withdraw, entrypoint) and its Groth16 verifier (generated by `circuit/`) |
+| `Pool/Bytes.lean`, `Pool/ProgramLemmas.lean` | byte, word and address lemmas; the System Transfer CPI under T6 |
+| `Pool/ProgramRefines.lean` | R proven for the program |
+| `Pool/ProgramExamples.lean`, `Pool/ProgramHistory.lean` | R's concrete witnesses; P1–P4 for every history of program runs |
+| `Pool/VerifierFrame.lean` | the deployed verifier: A3's frame half proven, and A3 from its answer half alone |
 | `Vault/Spec.lean` | the vault warm-up's properties |
 | `Vault/Program.lean` | the vault program (init, withdraw) |
 | `Vault/Buggy.lean`, `Vault/Theorems.lean` | buggy handlers; proofs of V1–V3, witnesses and counterexamples |

@@ -52,6 +52,7 @@ or something outside the proofs.
 | T5 | trusted setup of the Groth16 keys (a local single-party setup is **insecure, demo only**) | outside | trusted |
 | T6 | the System program's `Transfer` moves exactly the amount asked between the two accounts and nothing else (`SystemTransferSpec`, about the CPI handler) | hypothesis of R (deposit only) | argued from Agave; met by lean-svm's own model (`nv_r_t6`) |
 | T7 | the lean-svm fork's model of `sol_curve_group_op` / `sol_curve_pairing_map` matches Agave 4.4.2 (which bytes are read, result written only at `outPtr`, return `0`/`1`, aborts), with the modelling choices below | every theorem about a program that calls them (the pool's withdraw) | checked by reading Agave's source + validator tests (RESEARCH §9.8), **not proven** |
+| T8 | only the pool program writes the pool account's data (Solana lets only an account's owner program change its data), and the account becomes the program's with all 528 data bytes zero (the System program creates accounts zeroed) | the `fresh` and `carry` steps of `History` (§4.3), so the history corollary P1–P4 for the program | Solana's account rules, **not modelled** in lean-svm |
 
 **T7 modelling choices** (owner, 2026-12-09; taken from Agave's source and SIMD-0388, not tested on the validator):
 * `sol_curve_pairing_map` with more than 8 pairs returns `1` (no write);
@@ -186,6 +187,33 @@ its non-vacuity in [`Pool/RefinementExamples.lean`](../Pool/RefinementExamples.l
   program). Why a pool's history starts at the model's `init`: an account can only become owned by this program
   through the System program, which leaves its data all zero, and 528 zero bytes decode to `init` (`nv_r_fresh`).
 
+**R is proven for the program** (Step 3, 2026-12-09): `deposit_refines : DepositRefines blsR V deposit` and
+`withdraw_refines : WithdrawRefines V decProof withdraw` for every `V` and `decProof`, so
+`program_refines : Refines blsR V decProof deposit withdraw`
+([`Pool/ProgramRefines.lean`](../Pool/ProgramRefines.lean); the handlers are in
+[`Pool/Program.lean`](../Pool/Program.lean), the byte and address lemmas in [`Pool/Bytes.lean`](../Pool/Bytes.lean)
+and [`Pool/ProgramLemmas.lean`](../Pool/ProgramLemmas.lean)). The deposit's System Transfer goes through a CPI
+buffer on the heap (`0x300000000`), not the stack: R makes no hypothesis about the stack pointer, so a buffer on the
+stack could not be shown apart from the accounts.
+
+**The history corollary** ([`Pool/ProgramHistory.lean`](../Pool/ProgramHistory.lean)). `History V decProof s pool tr`
+says the pool account's data at `pool` in `s` is what the successful program runs `tr` made of 528 zero bytes.
+(`carry` asks only for equal data bytes, not the same account key, so `History` admits more than one account's
+runs; that only makes the theorems about it stronger. T8 is what makes it describe a real account's life.) Its
+four steps: `fresh` (528 zero data bytes), `carry` (between runs the 528 data bytes are unchanged; the account may
+sit at another address in the next transaction), `deposit` (a successful run of the real deposit under R's
+hypotheses), `withdraw` (a successful run of the real withdraw with any verifier routine meeting A3). `fresh` and
+`carry` are T8. Theorems, all proven:
+
+| Theorem | Statement |
+|---|---|
+| `history_decodes` | the model accepts the history and the pool decodes to its result: `∃ st, execWith (step poolCfg V) init tr = some st ∧ Decodes s pool st` |
+| `history_p1` | `(spent tr).Nodup` |
+| `history_p2` | `withdrawnTotal poolCfg tr ≤ depositedTotal poolCfg tr` |
+| `history_p3` | every withdrawal `pre ++ .withdraw nf r π :: post` in the history was accepted: `V.verify ⟨st.commitments, nf, r⟩ π` for the state `st` after `pre` |
+| `history_p4` | under A1/A2 (`CryptoAssumptions V com nf`), the spent nullifiers have a duplicate-free backing of deposited commitments, each opening to its nullifier |
+| `nv_history` (non-vacuity) | a real history with `Vex` (meets A1/A2): fresh pool, the real deposit, the real withdrawal; one nullifier spent |
+
 **R in Lean, per handler** (statement only; the handler is an argument, as for the vault):
 
 | | `DepositRefines inputBound V dep` | `WithdrawRefines V decProof wd` |
@@ -206,8 +234,8 @@ zero), so "the pool decodes to `st'`" plus the frame is "no other byte changes".
 | T6 satisfiable | `NV_R_T6`: `SystemTransferSpec defaultCpiHandler` | proven (`nv_r_t6`) |
 | A3 satisfiable | `NV_R_A3`: for every `V` and `decProof` some routine meets A3 | proven (`nv_r_a3`) |
 | a fresh pool is `init` | `NV_R_fresh` | proven (`nv_r_fresh`) |
-| (a) deposit witness | `NV_Ra_deposit dep`: all hypotheses hold and deposit succeeds | with the program |
-| (a) withdraw witness | `NV_Ra_withdraw wd`: a verifier meeting A1/A2 and A3, all hypotheses hold, withdraw succeeds | with the program |
+| (a) deposit witness | `NV_Ra_deposit dep`: all hypotheses hold and deposit succeeds | proven for the program (`nv_ra_deposit`, [`Pool/ProgramExamples.lean`](../Pool/ProgramExamples.lean)) |
+| (a) withdraw witness | `NV_Ra_withdraw wd`: a verifier meeting A1/A2 and A3, all hypotheses hold, withdraw succeeds | proven for the program (`nv_ra_withdraw`: `Vex`, the routine answering `Vex.verify` of what it reads, the one-deposit pool, that note's nullifier, a proof decoding to its secret) |
 | (b) bug | `NV_Rb`: R false for `Buggy.withdrawNoRecord` (pays, never records the nullifier) | proven (`nv_rb`) |
 
 ### 4.4 The verifier instance and the circuit (tested, not proven)
@@ -243,7 +271,7 @@ iff `2x+1` is listed and `2x` is the nullifier (sound, not private).
 | PR2 | nullifier once (P1) | first withdrawal with `nf` | same `nf` again (even with a fresh valid proof) |
 | PR3 | count (P2) | withdrawals ≤ deposits | (unreachable with a sound verifier; exercised in Lean by NV2b) |
 | PR4 | proof bound to commitments, nf, recipient (P3) | honest proof | proof for another recipient (front-running); for another nf; tampered A/B/C; proof made before a later deposit (stale list) |
-| PR5 | canonical inputs (the `nf`/`nf + r` double-spend is excluded here and by A3, **not by P1**) | inputs `< r` | `nf + r` after `nf` was spent (same field element, different bytes); `nf + r` as the first spend; recipient halves `≥ r` |
+| PR5 | canonical inputs (the `nf`/`nf + r` double-spend is excluded here and by A3, **not by P1**) | inputs `< r` | `nf + r` after `nf` was spent (same field element, different bytes); `nf + r` as the first spend; recipient halves `≥ r` (unreachable in the pool: each half is 16 key bytes, `< 2¹²⁸ < r`; the check is exercised by the circuit, CR6) |
 | PR6 | exact lamports (refinement) | pool −denom, recipient +denom | recipient account = pool account; recipient not writable |
 | PR7 | compute | withdraw ≤ 200k CU (estimate ≈ 122k for the curve ops) | — (measured, not proven) |
 
@@ -293,6 +321,27 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
   * *stale proofs*: any deposit between proving and withdrawing invalidates the proof (re-prove). Not handled
     (Option D declined)
   * *capacity*: 8 deposits ever, then the pool accepts no more (by design)
+* **The entrypoint's dispatch.** R and the history corollary are about the two handlers. That the entrypoint
+  parses the accounts and the instruction as the module doc of `Pool/Program.lean` says, and calls the right
+  handler with the right pointers, is not proven (a Phase 5 item) and only partly tested: PR1–PR7 send
+  well-formed instructions; malformed ones (wrong length or tag, wrong account count) are not yet tested. A
+  withdrawal with more than 2 accounts is accepted (the extra accounts are ignored).
+* **The deployed verifier routine meets A3 only in part: its frame is proven, its answer is tested.** The
+  independent review (2026-12-09) found that the first deployed `Groth16.verify` kept its scratch on the stack, so it
+  could not meet A3 as R states it (A3 quantifies over every state and pointer, with no hypothesis on the stack
+  pointer). Fixed (owner decision, option 1; SPEC, A3 and R unchanged): the routine now keeps its 2,980 bytes of
+  scratch at a fixed heap address (`Groth16.scratch`, `0x300001000`, below the input region, as deposit's CPI buffer)
+  and fails with custom error 10 unless the pool's 528 data bytes, the nullifier, the key and the proof all lie in the
+  input region. Proven in `Pool/VerifierFrame.lean`: every successful run changes no byte at or above `inputStart`
+  and no field but memory (`verify_frame`, A3's frame half, for every state and pointer); a successful run had its
+  four inputs in the input region, so apart from the scratch (`verify_inputs_apart`); the guard never refuses the
+  pointers withdraw passes under T4's `WithdrawLayout` (`guard_of_layout`); and A3 for the deployed
+  routine follows from its answer half alone (`a3_of_answer`). **Not proven:** that its answer is `V.verify` of the
+  decoded inputs (the Groth16 arithmetic, the syscalls' curve functions, the verifying key, the circuit); that is
+  tested on the validator (PR4, PR5, `scripts/test-pool.sh`). So R and the history corollary cover the deployed
+  withdraw **given** that answer half, and no longer rest on an unsatisfiable hypothesis. Lean has no successful
+  run of the deployed routine (its curve functions are opaque), so `verify_frame` and `a3_of_answer` have no Lean
+  witness for it; its successful runs are shown on the validator only (PR4, PR6).
 * Compute limits, and bytecode equivalence for the pool (expected NOT PROVEN, recorded).
 
 ---
