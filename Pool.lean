@@ -8,3 +8,5 @@ import Pool.RefinementBuggy
 import Pool.RefinementExamples
 import Pool.RefinementTheorems
 import Pool.Program
+import Pool.Bytes
+import Pool.ProgramLemmas
