@@ -7,8 +7,8 @@ import Pool.Verifier
 Accounts and instruction data:
 * **deposit**: `[pool (w), depositor (s, w), System program]`, data `0 ‖ c[32]` (33 bytes).
 * **withdraw**: `[pool (w), recipient (w)]`, data `1 ‖ nf[32] ‖ proof[384]` (417 bytes). Anyone may submit it.
-  The entrypoint takes exactly 3 accounts as a deposit and anything else as a withdrawal, which needs at least 2
-  (`parseStrict2`) and ignores accounts after the second.
+  The entrypoint takes exactly 3 accounts as a deposit and exactly 2 as a withdrawal; any other count is refused
+  (SPEC §4.6, PR8; the routing is proven in `Pool/Dispatch.lean`).
 
 The pool account is program-owned with 528 data bytes (layout in `Pool.Refinement`); a fresh one (all zero) is the
 model's `init`. There is no init instruction and no admin.
@@ -139,7 +139,9 @@ id), laid out at `cpiBuf` as lean-svm's `systemTransfer` lays it out on the stac
   AccountView.writeDataU64 pool 8 (wc + 1)
   moveLamports pool recipient 100_000_000
 
-/-- Three accounts: deposit; otherwise withdraw, with the Groth16 verifier routine. -/
+/-- Exactly 3 accounts: deposit (33 data bytes, tag 0). Exactly 2: withdraw (417 bytes, tag 1), with the Groth16
+verifier routine. Fewer than 2 accounts: `NotEnoughAccountKeys`; more than 3: `InvalidArgument`; data that does
+not match the account count: `InvalidInstructionData` (SPEC §4.6, PR8). -/
 def entrypoint (input : Ptr) : SolanaM Unit := do
   let n ← Input.numAccounts input
   if n == 3 then
@@ -147,10 +149,14 @@ def entrypoint (input : Ptr) : SolanaM Unit := do
     SolanaM.require (ix.len == 33) Err.invalidInstructionData
     SolanaM.require ((← loadU8 ix.ptr 0) == 0) Err.invalidInstructionData
     deposit pool depositor sys progId (ix.ptr + 1)
-  else
+  else if n == 2 then
     let (pool, recipient, ix, progId) ← Input.parseStrict2 input
     SolanaM.require (ix.len == 417) Err.invalidInstructionData
     SolanaM.require ((← loadU8 ix.ptr 0) == 1) Err.invalidInstructionData
     withdraw Groth16.verify pool recipient progId (ix.ptr + 1) (ix.ptr + 33)
+  else if n < 2 then
+    SolanaM.fail Err.notEnoughAccountKeys
+  else
+    SolanaM.fail Err.invalidArgument
 
 end PoolProgram
