@@ -263,6 +263,9 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
 | CR4 | an empty slot (`0`) is never a member: `com(x) ≠ 0` enforced | — | a claim on a slot holding `0` (even with `depositCount` covering it) |
 | CR5 | `nullifier = nf(x)` | honest proof | wrong nullifier (e.g. `nf(x) + 1`, or another note's `nf`) |
 | CR6 | recipient bound, each half `< 2¹²⁸` | honest proof | proof made for recipient A checked with recipient B |
+| ZK1 | fresh blinding: Groth16's `(r, s)` from the OS CSPRNG (`OsRng`) on every proof | 4 proofs of one witness: pairwise different `A`, `B` and `C`, all verify | — |
+| ZK2 | the witness never leaves the prover | — | any secret `x` (32-byte BE/LE, Montgomery form, its 31 source bytes, decimal), the preimages `1‖x` and `2‖x`, or the withdrawn index found in a proof, `circuit/vectors/withdraw.json` or `Smoke/Withdraw.lean` |
+| ZK3 | the prover takes no seed | `crate::prove` uses `OsRng`; the setup seed feeds only `export::setup` | a proof equal to one from a `StdRng` seeded with the setup seed or 0..15; any other Groth16 `prove` call in the crate (except the Foundation's own vector, CR0) |
 | CR7 | output format §9.5 (RESEARCH) | proof `−A‖B‖C` (384 B), key `α‖β‖γ‖δ‖ic[0..=12]` (1,920 B), 12 × 32 B inputs; one real proof accepted on `solana-test-validator` by a Lean verifier with this key | the same proof with another recipient, on the validator |
 
 ---
@@ -277,6 +280,10 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
   stolen** (an attacker withdraws other people's deposits) **while P2 still holds**: the pool never pays out more
   than it took in, but it may pay the wrong people. Each user's safety rests on P4, so on A1/A2.
 * **The circuit's correctness** (A3), tested only.
+* **Zero knowledge of the proofs.** It rests on arkworks' Groth16 blinding with fresh, secret randomness `(r, s)` for
+  every proof (`OsRng`; rules ZK1–ZK3), and on the trusted setup's toxic waste being unknown, which the demo setup's
+  public seed does **not** give (T5). Tested, not proven. The demo vector's secrets are public test data in
+  `circuit/src/export.rs`; they are not in any exported file (ZK2).
 * **Liveness** (an honest user can always withdraw) is **still not proven**. Known lock-up vectors:
   * *non-canonical commitment* (`c ≥ r` stored at deposit would make every later withdrawal fail): **handled**
     by the deposit check in R (§4.3) and the must-fail test in PR1
