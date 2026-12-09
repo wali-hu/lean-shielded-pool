@@ -1,4 +1,4 @@
-// PR1–PR7 (docs/SPEC.md §4.6) against solana-test-validator: the shielded pool program (build/pool.so) with real
+// PR1–PR8 (docs/SPEC.md §4.6) against solana-test-validator: the shielded pool program (build/pool.so) with real
 // Groth16 proofs from circuit/ (`circuit/target/release/pool`, fresh OsRng blinding on every proof). No mocks.
 // Run through scripts/test-pool.sh, which starts the validator with two copies of build/pool.so: POOL_ID (the
 // program under test) and OTHER_ID (a different program, for pools it does not own).
@@ -336,4 +336,77 @@ test('PR7: a withdrawal stays within 200k compute units', async () => {
   assert.equal(err, null);
   console.log(`withdraw: ${cu} CU (transaction)`);
   assert.ok(cu <= 200_000, `${cu} CU`);
+});
+
+// ---- PR8: the entrypoint takes exactly one shape per instruction ----
+const tagged = (tag: number, body: Buffer) => Buffer.concat([Buffer.from([tag]), body]);
+const rawIx = (keys: Meta[], data: Buffer) => new TransactionInstruction({ programId: POOL, keys, data });
+const wr = (pubkey: PublicKey, isSigner = false): Meta => ({ pubkey, isSigner, isWritable: true });
+const ro = (pubkey: PublicKey): Meta => ({ pubkey, isSigner: false, isWritable: false });
+/** A valid deposit (accounts and data), not yet sent. */
+async function readyDeposit() {
+  const pool = await newPool(), d = await depositor();
+  return { pool, d, keys: [wr(pool), wr(d.publicKey, true), ro(SystemProgram.programId)], data: tagged(0, note().com) };
+}
+/** A valid withdrawal (accounts and data) from a pool with two notes, not yet sent. */
+async function readyWithdrawal() {
+  const a = note(), pool = await poolWith([a, note()]);
+  const r = Keypair.generate().publicKey;
+  const proof = await prove(pool, a, r);
+  return { pool, r, keys: [wr(pool), wr(r)], data: tagged(1, Buffer.concat([a.nf, proof])) };
+}
+const extra = () => ro(Keypair.generate().publicKey);
+
+test('PR8 must succeed: a deposit and a withdrawal of exactly their shape', async () => {
+  const dep = await readyDeposit();
+  await ok([rawIx(dep.keys, dep.data)], [dep.d]);
+  const wd = await readyWithdrawal();
+  await ok([rawIx(wd.keys, wd.data)], []);
+});
+
+test('PR8 must fail: empty data, unknown tag, wrong length, the other instruction\'s tag', async () => {
+  const dep = await readyDeposit(), wd = await readyWithdrawal();
+  const bad = ixErr('InvalidInstructionData');
+  const depBody = dep.data.subarray(1), wdBody = wd.data.subarray(1);
+  const forDeposit = [Buffer.alloc(0), tagged(2, depBody), tagged(255, depBody), dep.data.subarray(0, 32),
+    Buffer.concat([dep.data, Buffer.from([0])]), tagged(1, depBody), wd.data];
+  for (const d of forDeposit)
+    await unchanged([dep.pool, dep.d.publicKey], async () =>
+      assert.deepEqual(await send([rawIx(dep.keys, d)], [dep.d]), bad, `3 accounts, ${d.length} bytes, tag ${d[0]}`));
+  const forWithdraw = [Buffer.alloc(0), tagged(2, wdBody), tagged(255, wdBody), wd.data.subarray(0, 416),
+    Buffer.concat([wd.data, Buffer.from([0])]), tagged(0, wdBody), dep.data];
+  for (const d of forWithdraw)
+    await unchanged([wd.pool, wd.r], async () =>
+      assert.deepEqual(await send([rawIx(wd.keys, d)], []), bad, `2 accounts, ${d.length} bytes, tag ${d[0]}`));
+  // Nothing was consumed: both valid instructions still go through.
+  await ok([rawIx(dep.keys, dep.data)], [dep.d]);
+  await ok([rawIx(wd.keys, wd.data)], []);
+});
+
+test('PR8 must fail: 0 or 1 account; a 4th deposit account; a 3rd or 4th withdrawal account', async () => {
+  const dep = await readyDeposit(), wd = await readyWithdrawal();
+  await unchanged([wd.pool, wd.r], async () => {
+    assert.deepEqual(await send([rawIx([], wd.data)], []), ixErr('NotEnoughAccountKeys'));
+    assert.deepEqual(await send([rawIx([wr(wd.pool)], wd.data)], []), ixErr('NotEnoughAccountKeys'));
+    // Three accounts are deposit's count; a withdrawal's data does not match it.
+    assert.deepEqual(await send([rawIx([...wd.keys, extra()], wd.data)], []), ixErr('InvalidInstructionData'));
+    assert.deepEqual(await send([rawIx([...wd.keys, extra(), extra()], wd.data)], []), ixErr('InvalidArgument'));
+  });
+  await unchanged([dep.pool, dep.d.publicKey], async () =>
+    assert.deepEqual(await send([rawIx([...dep.keys, extra()], dep.data)], [dep.d]), ixErr('InvalidArgument')));
+  await ok([rawIx(dep.keys, dep.data)], [dep.d]);
+  await ok([rawIx(wd.keys, wd.data)], []);
+});
+
+test('PR8 must fail: accounts in the wrong order', async () => {
+  const dep = await readyDeposit(), wd = await readyWithdrawal();
+  const [pool, dpt, sys] = dep.keys;
+  await unchanged([dep.pool, dep.d.publicKey], async () => {
+    assert.deepEqual(await send([rawIx([dpt, pool, sys], dep.data)], [dep.d]), ixErr('IllegalOwner'));
+    assert.deepEqual(await send([rawIx([pool, sys, dpt], dep.data)], [dep.d]), ixErr('MissingRequiredSignature'));
+  });
+  await unchanged([wd.pool, wd.r], async () =>
+    assert.deepEqual(await send([rawIx([wd.keys[1], wd.keys[0]], wd.data)], []), ixErr('IllegalOwner')));
+  await ok([rawIx(dep.keys, dep.data)], [dep.d]);
+  await ok([rawIx(wd.keys, wd.data)], []);
 });
