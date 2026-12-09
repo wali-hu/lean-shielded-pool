@@ -10,4 +10,5 @@ import Pool.RefinementTheorems
 import Pool.Program
 import Pool.Bytes
 import Pool.ProgramLemmas
+import Pool.ProgramRefines
 import Pool.VerifierFrame

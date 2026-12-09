@@ -1,6 +1,7 @@
 -- Read by scripts/check-axioms.sh: every pool theorem and non-vacuity obligation (model and program), with the axioms it depends on.
 import Pool.Theorems
 import Pool.RefinementTheorems
+import Pool.ProgramRefines
 import Pool.VerifierFrame
 open Pool
 #print axioms nullifier_once
@@ -21,7 +22,11 @@ open PoolProgram.Examples
 #print axioms nv_r_fresh
 #print axioms nv_rb
 
+-- The pool program: R for both handlers.
 open PoolProgram
+#print axioms deposit_refines
+#print axioms withdraw_refines
+#print axioms program_refines
 -- The deployed verifier routine: A3's frame half, its guard, and A3 from its answer half alone.
 #print axioms verify_frame
 #print axioms verify_inputs_apart
