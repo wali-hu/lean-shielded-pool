@@ -7,3 +7,4 @@ import Pool.Refinement
 import Pool.RefinementBuggy
 import Pool.RefinementExamples
 import Pool.RefinementTheorems
+import Pool.Program
