@@ -329,11 +329,14 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
   * *stale proofs*: any deposit between proving and withdrawing invalidates the proof (re-prove). Not handled
     (Option D declined)
   * *capacity*: 8 deposits ever, then the pool accepts no more (by design)
-* **The entrypoint's dispatch.** R and the history corollary are about the two handlers. That the entrypoint
-  parses the accounts and the instruction as the module doc of `Pool/Program.lean` says, and calls the right
-  handler with the right pointers, is not proven (a Phase 5 item) and only partly tested: PR1–PR7 send
-  well-formed instructions; malformed ones (wrong length or tag, wrong account count) are not yet tested. A
-  withdrawal with more than 2 accounts is accepted (the extra accounts are ignored).
+* **The entrypoint's dispatch** is proven for the Lean source (Phase 5, `Pool/Dispatch.lean`): every successful run
+  of the entrypoint is a successful run of exactly one handler, on lean-svm's parsed accounts and the instruction's
+  fields, from the same state (`entrypoint_ok`): exactly 3 accounts, 33 bytes and tag 0 for deposit; exactly 2, 417
+  bytes and tag 1 for withdraw; so any other count, length or tag errors (`entrypoint_count`, `entrypoint_tag2`,
+  `entrypoint_tag3`). Conversely such an input runs exactly that handler (`entrypoint_deposit`,
+  `entrypoint_withdraw`). Malformed instructions are tested on the validator (PR8). **Not proven:** that lean-svm's
+  parser finds the accounts where the loader puts them (its own soundness theorems give non-duplicate full entries
+  and the count, not the layout T4 that R assumes), and everything about the bytecode.
 * **The deployed verifier routine meets A3 only in part: its frame is proven, its answer is tested.** The
   independent review (2026-12-09) found that the first deployed `Groth16.verify` kept its scratch on the stack, so it
   could not meet A3 as R states it (A3 quantifies over every state and pointer, with no hypothesis on the stack
