@@ -15,6 +15,10 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 > is tested, not proven. The pool's compiled program (`pool.so`) is **not** proven to refine its source. P4 rests on
 > Groth16's classical soundness and is **not post-quantum** ([SPEC §5](docs/SPEC.md)).
 
+[![What is proven, assumed, tested and not proven](docs/judge.png)](docs/judge.png)
+
+*The JUDGE table as an image: data in [docs/judge.json](docs/judge.json), regenerate with `python3 -I scripts/judge-image.py`.*
+
 ## Status
 
 | Phase | State |
@@ -23,7 +27,7 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
 | 4. Shielded pool | **done**: P1–P4 proven on the model; the program written, R proven for it, P1–P4 carried to every history of successful program runs; entrypoint routing proven; validator-tested (PR1–PR9); bytecode not proven |
-| 5. Adversarial review | in progress |
+| 5. Adversarial review | **done** (v0.2.0), owner's verdict pending: circuit fuzzed (CR8), exact entrypoint shapes (PR8), on-chain solvency check (PR9), compute bound by analysis; see the image above |
 | 6. Demo | planned |
 
 ## What is proven, and what is assumed

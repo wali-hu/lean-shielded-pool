@@ -1,0 +1,19 @@
+{
+  "title": "lean-shielded-pool v0.2.0: what is proven",
+  "subtitle": "A Solana shielded pool in Lean 4 · its 40 headline theorems use only Lean's three standard axioms",
+  "footer": "github.com/wali-hu/lean-shielded-pool · data: docs/judge.json · image: scripts/judge-image.py",
+  "rows": [
+    {"item": "P1  a nullifier is spent once", "status": "proven", "evidence": "model + every program history"},
+    {"item": "P2  withdrawals ≤ deposits", "status": "proven", "evidence": "model + every program history"},
+    {"item": "P3  only an accepted proof withdraws", "status": "proven", "evidence": "bound to notes, nullifier, recipient"},
+    {"item": "P4  each withdrawal has its own deposit", "status": "proven", "evidence": "given A1/A2 (assumed, below)"},
+    {"item": "R  program ↔ model, both handlers", "status": "proven", "evidence": "incl. the PR9 solvency check"},
+    {"item": "Entrypoint routing, verifier frame", "status": "proven", "evidence": "Dispatch.lean, VerifierFrame.lean"},
+    {"item": "A1/A2  Groth16 sound, Poseidon binding", "status": "assumed", "evidence": "not post-quantum"},
+    {"item": "Verifier answer, compiler, runtime", "status": "assumed", "evidence": "A3, T1–T8; tested on validator"},
+    {"item": "Program rules PR1–PR9", "status": "tested", "evidence": "25/25 on validator, real proofs"},
+    {"item": "Circuit rules CR0–CR8, ZK hygiene", "status": "tested", "evidence": "fuzzed with arbitrary witnesses"},
+    {"item": "pool.so bytecode = Lean source", "status": "not proven", "evidence": "stuck at 5 GB; lsk lacks curve ops"},
+    {"item": "Privacy, liveness, compute bound", "status": "not proven", "evidence": "compute: ≤ 125,364 CU (analysis)"}
+  ]
+}
