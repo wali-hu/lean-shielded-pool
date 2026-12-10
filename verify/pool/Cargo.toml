@@ -1,0 +1,12 @@
+# For solana-verify, which finds a program by a Cargo library's name. There is no Rust here: in the
+# Lean Verify image (ghcr.io/midtermdev/lean-verify), `cargo build-sbf` runs build.sh.
+[package]
+name = "pool"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "build.sh"
+
+[workspace]
