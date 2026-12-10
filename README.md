@@ -27,8 +27,22 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
 | 4. Shielded pool | **done**: P1–P4 proven on the model; the program written, R proven for it, P1–P4 carried to every history of successful program runs; entrypoint routing proven; validator-tested (PR1–PR9); bytecode not proven |
-| 5. Adversarial review | **done** (v0.2.0), owner's verdict pending: circuit fuzzed (CR8), exact entrypoint shapes (PR8), on-chain solvency check (PR9), compute bound by analysis; see the image above |
-| 6. Demo | planned |
+| 5. Adversarial review | **done** (v0.2.0; owner's verdict: ship): circuit fuzzed (CR8), exact entrypoint shapes (PR8), on-chain solvency check (PR9), compute bound by analysis; see the image above |
+| 6. Demo | devnet deployment of v0.2.1, verified build, smoke run: [docs/DEVNET.md](docs/DEVNET.md) |
+
+## Roadmap
+
+Open limitations, in the order planned (owner's decisions of 2026-12-11; estimates, not commitments):
+
+1. **Bounded build statements (now).** lsk's `spec-gen` states a build as one Lean module whose checking grows
+   faster than linearly with its size; for `pool.so` it did not finish on 5 GB. Work: write the build in chunks, on
+   our own branch of lean-solana-kit, as a possible upstream PR. It proves nothing new by itself; it is measured on
+   the vault (same `PROVEN` result) and on `pool.so` (time and memory of stating the build).
+2. **Then, depending on those numbers:** a proof about the deployed `pool.so` with the Groth16 routine as a stated
+   hypothesis (lsk's `CallDoes`); a multi-party trusted setup in place of the demo one; possibly the circuit
+   written and proven in Lean (Clean). Each changes `pool.so` and needs a new deployment.
+3. **Not planned:** the Groth16 routine's own bytecode proof (beyond lsk's current reach), a proof of zero knowledge
+   (no Groth16 in Lean yet), a post-quantum verifier (proof sizes far beyond Solana's transaction limits).
 
 ## What is proven, and what is assumed
 
