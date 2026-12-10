@@ -195,8 +195,12 @@ theorem withdraw_refines (V : Verifier) (decProof : ByteArray → V.Proof) : Wit
   have hPl : (pool + ABI.accLamportsOffset).toNat = pool.toNat + 72 :=
     add_nat (by simp [ABI.accLamportsOffset]; omega)
   obtain ⟨m1, mF, mR⟩ := memcpy_ok hM (by rw [hdst]; simp; omega) (by simp; omega) (by rw [hdst]; simp; omega)
+  -- the solvency check after paying out (PR9) reads only: the state after it is the state after the payout
+  obtain ⟨_, s4, hML, h⟩ := bind_ok h
+  have h := load64_ok h; have h := load64_ok h; have h := load64_ok h
+  obtain ⟨-, hs⟩ := require_ok h; rw [← hs] at hML
   obtain ⟨l1, l2, l3, -, lF, lR⟩ :=
-    moveLamports_ok (apart_of_nat (by rw [hPl]; omega) (by rw [hRl]; omega) (by rw [hPl, hRl]; omega)) h
+    moveLamports_ok (apart_of_nat (by rw [hPl]; omega) (by rw [hRl]; omega) (by rw [hPl, hRl]; omega)) hML
   have F : ∀ x : UInt64, 17179869184 ≤ x.toNat →
       (x.toNat < pool.toNat + 72 ∨ pool.toNat + 80 ≤ x.toNat) →
       (x.toNat < recipient.toNat + 72 ∨ recipient.toNat + 80 ≤ x.toNat) →

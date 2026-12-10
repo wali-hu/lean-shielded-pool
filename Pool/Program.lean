@@ -18,7 +18,8 @@ canonical (`< r`) and not zero, that fewer than 8 deposits were made, and that `
 duplicate into a full pool fails with 7, not 6); then it pays `denom` lamports
 in through the System program's `Transfer` and appends `c`. `withdraw` checks the pool, that fewer withdrawals than
 deposits were made and that `nf` was never used, asks its verifier routine `vr` (in the deployed program
-`PoolProgram.Groth16.verify`), then appends `nf` and moves `denom` lamports from the pool to the recipient.
+`PoolProgram.Groth16.verify`), then appends `nf`, moves `denom` lamports from the pool to the recipient, and checks
+that the pool still holds `rentPool + denom × (deposits − withdrawals)` (PR9).
 
 The System program call is laid out in the first 200 bytes of the heap (`cpiBuf`), not on the stack: R makes no
 assumption about the stack pointer, and the heap lies below the input region, which R's frame is about. The
@@ -26,7 +27,9 @@ verifier keeps its scratch on the heap too (`Groth16.scratch`, from `0x300001000
 
 Errors (custom): 2 an input not below r, 3 a curve syscall failed, 4 proof rejected, 5 zero commitment,
 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw, 10 a verifier
-input outside the input region (never for loader-placed accounts and instruction data: `guard_of_layout`).
+input outside the input region (never for loader-placed accounts and instruction data: `guard_of_layout`), 11 after a
+withdrawal the pool holds less than `rentPool + denom × (deposits − withdrawals)` lamports (PR9; unreachable from a
+pool created rent-exempt, a guard against bugs below the Lean source).
 Built-in: `IllegalOwner` (pool not owned by the program), `InvalidAccountData` (pool size, an account not writable, a
 duplicate account), `MissingRequiredSignature` (depositor), `IncorrectProgramId` (System program),
 `InvalidInstructionData`.
@@ -43,6 +46,11 @@ abbrev errDuplicate : UInt64 := 6
 abbrev errFull : UInt64 := 7
 abbrev errSpent : UInt64 := 8
 abbrev errNoDeposit : UInt64 := 9
+abbrev errInsolvent : UInt64 := 11
+
+/-- The rent-exempt minimum for the pool account (528 data bytes): `(128 + 528) × 6,960` lamports (SPEC §4.6, PR9).
+Hard-coded: lean-svm cannot read the Rent sysvar. The validator test checks it against the cluster. -/
+abbrev rentPool : UInt64 := 4_565_760
 
 /-- Where deposit lays out its System program call: the heap's first 200 bytes. -/
 def cpiBuf : Ptr := 0x300000000
@@ -138,6 +146,11 @@ id), laid out at `cpiBuf` as lean-svm's `systemTransfer` lays it out on the stac
   memcpy (pool + ABI.accDataOffset + (272 + 32 * wc)) nfPtr 32
   AccountView.writeDataU64 pool 8 (wc + 1)
   moveLamports pool recipient 100_000_000
+  -- PR9 (defence in depth): what the account now holds covers rent plus `denom` per note not yet withdrawn.
+  let lam ← AccountView.lamports pool
+  let dc' ← AccountView.readDataU64 pool 0
+  let wc' ← AccountView.readDataU64 pool 8
+  SolanaM.require (wc' ≤ dc' && dc' ≤ 8 && rentPool + 100_000_000 * (dc' - wc') ≤ lam) errInsolvent
 
 /-- Exactly 3 accounts: deposit (33 data bytes, tag 0). Exactly 2: withdraw (417 bytes, tag 1), with the Groth16
 verifier routine. Fewer than 2 accounts: `NotEnoughAccountKeys`; more than 3: `InvalidArgument`; data that does
