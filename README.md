@@ -22,7 +22,7 @@ It is a small proof of concept of the idea that a privacy pool like Helius Priva
 | 1. Research (toolchain choice) | done: [docs/RESEARCH.md](docs/RESEARCH.md) |
 | 2. Spec (theorem statements) | **done, frozen**: [docs/SPEC.md](docs/SPEC.md) |
 | 3. Vault warm-up (funds conserved, owner-only withdraw) | **done**: proven, bytecode proven, validator-tested |
-| 4. Shielded pool | **done**: P1–P4 proven on the model; the program written, R proven for it, P1–P4 carried to every history of successful program runs; entrypoint routing proven; validator-tested (PR1–PR8); bytecode not proven |
+| 4. Shielded pool | **done**: P1–P4 proven on the model; the program written, R proven for it, P1–P4 carried to every history of successful program runs; entrypoint routing proven; validator-tested (PR1–PR9); bytecode not proven |
 | 5. Adversarial review | in progress |
 | 6. Demo | planned |
 
@@ -75,6 +75,12 @@ to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`
   tested: ZK1–ZK3); "only the depositor can withdraw their note"; liveness; compute limits (tested: PR7); that
   lean-svm's parser finds the accounts where the loader puts them (the entrypoint's routing to the handlers is
   proven, `Pool/Dispatch.lean`; malformed instructions are tested, PR8); the circuit (tested: CR0–CR8).
+* **Defence in depth (tested, PR9):** after paying out, withdraw checks on-chain that the pool still holds
+  `rentPool + denom × (deposits − withdrawals)` lamports (error 11). `rentPool` (4,565,760, the rent-exempt minimum for
+  528 bytes today) is hard-coded, because lean-svm cannot read the Rent sysvar. If Solana lowers rent (SIMD-0437, an
+  idea today), a pool funded at the new minimum must be topped up before it can pay out. R and the history corollary
+  are proven for the program with this check. That it never fires for a pool created rent-exempt and changed only by
+  the program follows from the exact amounts (PR6); that is tested, not proven.
 
 P1–P4, V1–V3 and R each come with a concrete example satisfying their hypotheses and a deliberately buggy version
 of the rules for which they are proven **false**, so none of them can be true by saying nothing. The history
@@ -110,7 +116,7 @@ scripts/prove-bytecode.sh vault Vault.Program Vault   # builds build/vault.so an
 (cd tests && npm ci) && scripts/test-vault.sh          # vault rules VR1–VR3 on a fresh solana-test-validator
 (cd circuit && cargo test --locked)                   # circuit rules CR0–CR8 (CR8: fuzzed, arbitrary witnesses) and ZK1–ZK3
 lake exe lean-svm build Pool.Program PoolProgram.entrypoint -o build/pool.so
-scripts/test-pool.sh             # pool rules PR1–PR8 on a fresh solana-test-validator (real proofs from circuit/)
+scripts/test-pool.sh             # pool rules PR1–PR9 on a fresh solana-test-validator (real proofs from circuit/)
 lake exe lean-svm build Smoke.Groth16 Smoke.Groth16.entrypoint -o build/groth16_smoke.so
 lake exe lean-svm build Smoke.Withdraw Smoke.Withdraw.entrypoint -o build/withdraw_smoke.so
 scripts/test-smoke.sh            # Foundation vector + a real withdraw proof, through the forked syscalls, on the validator
