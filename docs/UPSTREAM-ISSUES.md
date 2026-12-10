@@ -6,8 +6,8 @@ the owner decides what to file upstream (MidTermDev/lean-solana-kit or aeyakoven
 
 | Date | Program | Result | Where | Blocking construct | Time / memory | Issue |
 |---|---|---|---|---|---|---|
-| 2026-12-08 | vault (`Vault.Program`, `build/vault.so` sha256 `2ef29bc7…716b`, 218 sBPF v3 instructions) | **PROVEN** | — | none | check 159 s (`Proof.vault`) + 31 s (`Proof.Built.vault`); 10 min 8 s for the whole run incl. building the lean-svm compiler; peak 2.44 GB; one Lean thread (`LEAN_NUM_THREADS=1`) | — |
-| 2026-12-09 | pool, **pre-fix build** (`Pool.Program`, `build/pool.so` sha256 `54aeac6d…9767`, 31,128 bytes, 3,849 sBPF v3 instructions, verifier scratch still on the stack) | **NOT PROVEN (memory)**, stopped by the owner | `lake build Proof.Built.pool` (Lean checking the build-as-Lean definition, 8,683 lines), before `refine_auto` ran | none reached; the run did not get past elaborating the build | stopped at 50 min 26 s; Lean at 4.30 GB of the machine's 5 GB (3.78 GB when stopped); one Lean thread | — |
+| 2026-12-08 | vault (`Vault.Program`, `build/vault.so` sha256 `2ef29bc7…716b`, 218 eight-byte slots = 202 sBPF v3 instructions, an `lddw` taking two slots) | **PROVEN** | — | none | check 159 s (`Proof.vault`) + 31 s (`Proof.Built.vault`); 10 min 8 s for the whole run incl. building the lean-svm compiler; peak 2.44 GB; one Lean thread (`LEAN_NUM_THREADS=1`) | — |
+| 2026-12-09 | pool, **pre-fix build** (`Pool.Program`, `build/pool.so` sha256 `54aeac6d…9767`, 31,128 bytes, 3,849 eight-byte slots as spec-gen counts them (an `lddw` takes two), verifier scratch still on the stack) | **NOT PROVEN (memory)**, stopped by the owner | `lake build Proof.Built.pool` (Lean checking the build-as-Lean definition, 8,683 lines), before `refine_auto` ran | none reached; the run did not get past elaborating the build | stopped at 50 min 26 s; Lean at 4.30 GB of the machine's 5 GB (3.78 GB when stopped); one Lean thread | — |
 
 ### 2026-12-09: pool (pre-fix build), NOT PROVEN (memory)
 
@@ -16,8 +16,8 @@ verifier fix (its scratch was still on the stack; see SPEC §5). The compiler an
 (`Proof/Built/pool.lean`, 8,683 lines; `Proof/pool.lean`), then `lake build Proof.pool` spent the whole run
 elaborating `Proof.Built.pool`, the build as a Lean definition, with Lean's memory at 4.30 GB of the machine's 5 GB.
 The owner stopped it at about 50 minutes because the build it checks is stale (pre-fix); it is not rerun in this
-step. So: **NOT PROVEN (memory)**: on a 5 GB machine, lsk's bytecode check did not get past loading a 3,849-instruction
-program (the vault's 218 instructions took 31 s for the same stage). `refine_auto` never ran, so whether it would
+step. So: **NOT PROVEN (memory)**: on a 5 GB machine, lsk's bytecode check did not get past loading a 3,849-slot
+program (the vault's 218 slots took 31 s for the same stage). `refine_auto` never ran, so whether it would
 also stop at the curve syscalls (lean-solana-kit#4, below) is not observed. No generated `Proof/*pool*` file is
 committed.
 
@@ -33,21 +33,22 @@ peak memory of every stage (`build-lib`, `compile`, `spec-gen`, `proof-gen`, `bu
 
 Measured so far (one Lean thread throughout):
 
-| Build | sBPF instructions | `Proof.Built.*` (the build as a Lean definition) | `refine_auto` | Peak memory |
+| Build | Size (8-byte slots, what spec-gen states; instructions count an `lddw` once) | `Proof.Built.*` (the build as a Lean definition) | `refine_auto` | Peak memory |
 |---|---|---|---|---|
-| vault (`2ef29bc7…716b`) | 218 | 31 s | 159 s, PROVEN | 2.44 GB for the whole run, compiler build included |
-| pool, pre-fix (`54aeac6d…9767`) | 3,849 (8,683-line definition) | **not finished** after 50 min 26 s | not reached | 4.30 GB of 5 GB when it was stopped |
-| pool now (`3ce32e36…9b3d`, commit `e9e9e02`) | 4,047 (`.text` 41,024 bytes = 5,128 slots; ELF 41,360 bytes) | not run | not run | — |
+| vault (`2ef29bc7…716b`) | 218 slots (202 instructions) | 31 s | 159 s, PROVEN | 2.44 GB for the whole run, compiler build included |
+| pool, pre-fix (`54aeac6d…9767`) | 3,849 slots (8,683-line definition) | **not finished** after 50 min 26 s | not reached | 4.30 GB of 5 GB when it was stopped |
+| pool, commit `e9e9e02` (`3ce32e36…9b3d`) | 5,128 slots = 4,047 instructions (`.text` 41,024 bytes; ELF 41,360 bytes) | not run | not run | — |
+| pool now, v0.2.1 as deployed on devnet (`89ecf1b2…7392`, DEVNET.md §2) | 5,127 slots = 4,042 instructions (1,085 `lddw`; ELF 41,352 bytes) | not run | not run | — |
 
-Where the pool's instructions are: a build of the same entrypoint with the Groth16 verifier replaced by a one-byte
+Where the pool's instructions are (counted as instructions, an `lddw` once, on the `e9e9e02` build): a build of the same entrypoint with the Groth16 verifier replaced by a one-byte
 stub has 656 instructions (5,944 bytes). So the deposit and withdraw handlers and the routing are 656 instructions;
 the verifier (input checks, byte reversal, the public-input sum, the pairing call) is the other 3,391, 84%.
 
 Estimate (an extrapolation from two points, one of them unfinished; not a measurement):
 
-* **Time.** The definition stage took 31 s for 218 instructions and more than 3,026 s for 3,849: at least 97× the time
-  for 17.7× the instructions, so it grows faster than linearly (at least about n^1.6). Continuing that curve to 4,047
-  instructions gives at least about 1 hour for this stage. `refine_auto` over 4,047 instructions, with the verifier's
+* **Time.** The definition stage took 31 s for 218 slots and more than 3,026 s for 3,849: at least 97× the time
+  for 17.7× the slots, so it grows faster than linearly (at least about n^1.6). Continuing that curve to the current
+  build's 5,127 slots gives at least about 1.3 hours for this stage. `refine_auto` over its 4,042 instructions, with the verifier's
   loops, is unmeasured. A budget of **12 to 24 hours** of one fast core for the whole run is a guess, not a bound.
 * **Memory.** Lean was at 4.30 GB, still rising, after 50 minutes of the definition stage alone. Peak memory is not
   known, only that it is above 4.3 GB. Ask for **64 GB of RAM** (32 GB at the least). Elaborating one definition
@@ -147,7 +148,7 @@ Expected from reading lsk v0.2.0 (to be confirmed; the 2026-12-09 run above did 
 
 **Update (2026-12-10), filed with the issue:**
 
-* **Scale.** The pool's current build has 4,047 sBPF instructions, 3,391 of them the verifier (see "numbers so far"
+* **Scale.** The pool's current build (`89ecf1b2…7392`) has 4,042 sBPF instructions (5,127 slots); in the `e9e9e02` build, 3,391 of 4,047 were the verifier (see "numbers so far"
   above). On 5 GB, lsk's check did not get past elaborating the build as a Lean definition. So, besides the two
   syscalls, the issue could ask whether `spec-gen.mjs` could emit the build in pieces (per function or per basic
   block) to keep that stage's memory bounded.
