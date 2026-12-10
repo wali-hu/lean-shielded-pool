@@ -60,6 +60,37 @@ Estimate (an extrapolation from two points, one of them unfinished; not a measur
   By the same curve, it fits a 5 to 8 GB machine in minutes to an hour. It would be a proof about a program that is
   not the deployed one. It shows only that lsk handles the handlers' loops (the slot scans, the 32-byte copy).
 
+### 2026-12-10: measurements with other tools (Phase 5, report only)
+
+**cu-bound** (tanmay4l/cu-bound `4739895`, built with our toolchain v4.36.0 instead of its pinned nightly; its own
+regression check on the proven counter ELF passes: 4 CU, 51 CU). An analysis of the bytecode, not a proof:
+
+| Build | Any input (≤ 255 accounts) | ≤ 3 accounts | Not priced by cu-bound |
+|---|---|---|---|
+| vault (`2ef29bc7…716b`) | ≤ 2,616 CU | ≤ 96 CU | none (all charges included) |
+| pool (`3ce32e36…9b3d`) | ≤ 7,570 CU + unpriced | ≤ 3,790 CU + unpriced | 24 × `sol_curve_group_op` (pc 4025…5050), 1 × `sol_curve_pairing_map` (pc 5069), `sol_invoke_signed_c` (pc 627, the deposit's System transfer: the callee's cost) |
+
+With Agave 4.4.2's prices (RESEARCH §8.2: G1 mul 4,627, G1 add 128, pairing 25,445 + 13,023 per extra pair), a
+withdrawal is at most 3,790 + 12 × 4,755 + 64,514 = **125,364 CU** (measured: 124,263). Any input: 129,144 CU. Both
+are below PR7's 200k. The prices are our reading of Agave, and the sum is not proven.
+
+**`lean-svm --certify`**: not runnable on our programs. (1) Our pin `47a3379` has no `--certify`. (2) On
+aeyakovenko/lean-svm `main` (`2c04afb`) with our two syscall commits cherry-picked, lsk v0.2.0 does not compile (the
+four errors in the draft update below), and vault and pool import it. (3) The two Groth16 smoke programs (no lsk) are
+refused by `main`'s new stack-bounds check, in the default build as in `--certify`: the cherry-picked syscalls
+declare no byte footprint. What `--certify` would check, per lean-svm's README: the lowered program's structure and
+ABI (`certifyLoweredProg`), each optimizer pass by translation validation (`validateOptProgram`), register allocation
+and code generation (`validateProgramRefinement`), and no peephole pass. It does not check `Lower.lean`, the
+extraction from Lean, which stays trusted.
+
+**Typed DSL** (estimate, no rewrite): the DSL (`svm_struct`, `svm_accounts`, `TypedArray`, …) generates layouts,
+accessors and their lemmas at the *source* level, so it shortens source proofs (toly's 244k → 84k lines for
+percolator-lean). It compiles to the same loads and stores, so it would not shrink the bytecode much. And it can only
+touch the 656 handler instructions, not the verifier's 3,391. A Typed-DSL pool would still be about 3,700 to 4,000
+instructions. On a 5 GB machine lsk's check would still not get through, and it would still fault at the curve
+syscalls. Not worth a rewrite for the bytecode proof; it could be for shorter source proofs. It also needs the newer
+lean-svm, which lsk v0.2.0 does not compile against.
+
 ### 2026-12-08: vault, PROVEN
 
 Run with `scripts/prove-bytecode.sh vault Vault.Program Vault`: the bytecode half of `lsk prove` (v0.2.0's
@@ -111,3 +142,20 @@ and by a validator test of the Solana Foundation's Groth16 vector, not proven.
 Expected from reading lsk v0.2.0 (to be confirmed; the 2026-12-09 run above did not get this far):
 * Pool withdraw: the BLS12-381 syscalls (`sol_curve_group_op`, `sol_curve_pairing_map`) are not in lsk's sBPF model.
 * Pool: loops over commitment/nullifier slots, unless unrolled.
+
+**Update to the draft (2026-12-10, still not filed).** Three things to add if it is filed:
+
+* **Scale.** The pool's current build has 4,047 sBPF instructions, 3,391 of them the verifier (see "numbers so far"
+  above). On 5 GB, lsk's check did not get past elaborating the build as a Lean definition. So, besides the two
+  syscalls, the issue could ask whether `spec-gen.mjs` could emit the build in pieces (per function or per basic
+  block) to keep that stage's memory bounded.
+* **lean-svm moved on.** lsk v0.2.0 pins lean-svm `0b534f9`. Today's aeyakovenko/lean-svm `main` (`2c04afb`) is 122
+  commits further and adds `--certify`, a Rent sysvar syscall (`sysGetRent`) and the Typed DSL. lsk v0.2.0 does not
+  compile against it (measured in a scratch build with our two syscall commits cherry-picked on top):
+  `Kit/Pda.lean:127:59` (`rewrite` found no occurrence of the pattern), `Kit/Pda.lean:130:8` (type mismatch after
+  simplification), `Kit/Checks.lean:21:59` (unsolved goals), `Kit/MulDiv.lean:99:2` (`whnf` heartbeat timeout).
+* **For lean-svm, not lsk.** On that `main`, the compiler's new stack-bounds check refuses our Groth16 smoke programs
+  in both the default and the `--certify` build: every curve-syscall argument is "an unbounded byte count" from a
+  `stackAlloc` buffer, because the cherry-picked syscalls declare no byte footprint. Porting the fork means giving
+  `sol_curve_group_op` / `sol_curve_pairing_map` their fixed footprints (by curve id and operation). That is our
+  fork's work before any upstream PR, not a bug in lean-svm.

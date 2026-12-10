@@ -356,8 +356,9 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
   account of A3 for the deployed routine.) Lean has no successful run of the deployed routine (its curve functions
   are opaque), so `verify_frame` and `a3_of_answer` have no Lean witness for it; its successful runs are shown on
   the validator only (PR4, PR6).
-* Compute limits (tested: PR7), and bytecode equivalence for the pool: **NOT PROVEN** (the check ran out of memory;
-  docs/UPSTREAM-ISSUES.md).
+* Compute limits (tested: PR7), and bytecode equivalence for the pool: **NOT PROVEN** (on a 5 GB machine the check
+  did not finish loading the build: stopped at 50 min with Lean at 4.3 GB; and lsk's sBPF model has no curve
+  syscalls, so it cannot succeed as is; docs/UPSTREAM-ISSUES.md).
 
 ### 5.1 Future work, not built
 

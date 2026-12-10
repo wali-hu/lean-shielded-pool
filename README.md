@@ -70,11 +70,13 @@ to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`
   starts all zero (Solana's account rules). The full list (T1–T8) is SPEC §2's trust table.
 * The lean-svm compiler (and the curve syscalls we add to it), the sBPF model used by the bytecode prover, and the
   Groth16 trusted setup (a local, insecure demo setup).
-* **Not proven:** that `pool.so` refines its Lean source (the bytecode check ran out of memory; see
-  [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md)); privacy/anonymity, and zero knowledge (only its hygiene is
-  tested: ZK1–ZK3); "only the depositor can withdraw their note"; liveness; compute limits (tested: PR7); that
-  lean-svm's parser finds the accounts where the loader puts them (the entrypoint's routing to the handlers is
-  proven, `Pool/Dispatch.lean`; malformed instructions are tested, PR8); the circuit (tested: CR0–CR8).
+* **Not proven:** that `pool.so` refines its Lean source (on a 5 GB machine the bytecode check did not finish loading
+  the build, and lsk's sBPF model lacks the curve syscalls; see [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md));
+  privacy/anonymity, and zero knowledge (only its hygiene is tested: ZK1–ZK3); "only the depositor can withdraw their
+  note"; liveness; compute limits (tested: PR7; cu-bound's analysis plus Agave's curve prices: a withdrawal ≤ 125,364
+  CU, measured 124,263); that lean-svm's parser finds the accounts where the loader puts them (the entrypoint's
+  routing to the handlers is proven, `Pool/Dispatch.lean`; malformed instructions are tested, PR8); the circuit
+  (tested: CR0–CR8).
 * **Defence in depth (tested, PR9):** after paying out, withdraw checks on-chain that the pool still holds
   `rentPool + denom × (deposits − withdrawals)` lamports (error 11). `rentPool` (4,565,760, the rent-exempt minimum for
   528 bytes today) is hard-coded, because lean-svm cannot read the Rent sysvar. If Solana lowers rent (SIMD-0437, an
