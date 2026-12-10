@@ -171,8 +171,10 @@ count) 124,278 CU.
 
 ## 6. Listing on Lean Proofs (proofs.leanclient.app)
 
-After §3–§5, each program is listed with cluster `devnet` and these texts (no claim words; name ≤ 48 characters,
-description ≤ 280):
+Listed on 2026-12-10 (`POST https://lpm-api-production.up.railway.app/api/programs`, cluster `devnet`, link
+`https://github.com/wali-hu/lean-shielded-pool/blob/main/docs/DEVNET.md`, so this file keeps its name and place),
+with these texts (no claim words; name ≤ 48 characters, description ≤ 280). A listing's texts cannot be changed by
+listing again.
 
 - **lean-shielded-pool vault (devnet demo)**: "Devnet only, test SOL only. The vault of lean-shielded-pool, in Lean 4:
   init, then the stored owner withdraws. Its bytecode is proven to refine its Lean source. Unaudited. The pool beside
@@ -180,3 +182,14 @@ description ≤ 280):
 - **lean-shielded-pool pool (devnet demo)**: "Devnet only, test SOL only. Demo trusted setup: anyone can forge
   withdrawal proofs and take every deposit. Shielded pool in Lean 4, Groth16 over BLS12-381. The withdraw rules are
   proven for the Lean source, not for the deployed bytecode. Unaudited."
+
+| | vault | pool |
+|---|---|---|
+| page | [`/p/C4PWbJmj…`](https://proofs.leanclient.app/p/C4PWbJmj9SDTrJDoGzeezrEE8GaNeYFEmrU9hgrhT5zu/devnet) | [`/p/4KZ9ExNF…`](https://proofs.leanclient.app/p/4KZ9ExNF1ghGc8r6BUQQBgog26ESfZRQFAr9uLWte3Uk/devnet) |
+| listed (UTC) | 17:07:58 | 17:08:07 |
+| code read by the site (sha256, trailing zeros removed) | `2afc359f…a78a` = §2 | `f190d5b6…a494` = §2 |
+| upgrade authority (site's reading) | `Cm48nXA5…aZkg`, upgradeable | same |
+| tier / build match | listed / none | listed / none |
+
+"Build match: none" is Lean Proofs' own check: it compares the chain bytes with the `program.so` of a proof package
+posted to Lean Proofs, and none has been posted. It is not the OtterSec verification of §5.
