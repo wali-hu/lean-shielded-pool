@@ -9,12 +9,13 @@ git = "https://github.com/MidTermDev/lean-solana-kit"
 rev = "490190a5da8e195a93a172203863c15a6e5abf7f"
 
 # lean-svm: our fork of toly's compiler at the commit lsk v0.2.0 pins (0b534f9) plus the BLS12-381 curve syscalls
-# (sol_curve_group_op, sol_curve_pairing_map; docs/RESEARCH.md §9.6). This root require overrides the lean-svm lsk
+# (sol_curve_group_op, sol_curve_pairing_map; docs/RESEARCH.md §9.6), plus toly's 323d5da and the rest of its port: no
+# bv_decide, so no declaration rests on its native-evaluation axioms. This root require overrides the lean-svm lsk
 # brings: Lake resolves the root package's requires first, so lsk's pin is never fetched.
 [[require]]
 name = "lean-svm"
 git = "https://github.com/wali-hu/lean-svm"
-rev = "47a33795466d7b06a571283168a1372e5590a04b"
+rev = "d2b2680784d7ecd54ddf5a84312b9910804fa503"
 
 # The shielded pool's model and its frozen theorem statements (pure Lean, no bytes, no curve).
 [[lean_lib]]

@@ -101,7 +101,9 @@ Only Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) are al
   [lean-svm](https://github.com/aeyakovenko/lean-svm) (Lean 4 → sBPF v3 compiler) through our fork
   [wali-hu/lean-svm](https://github.com/wali-hu/lean-svm/tree/bls12-381-syscalls) (branch `bls12-381-syscalls`,
   pinned by commit in `lakefile.toml`): lsk's pin `0b534f9` plus the BLS12-381 syscalls `sol_curve_group_op` and
-  `sol_curve_pairing_map`, modelled as opaque byte functions with frame theorems (no new axiom).
+  `sol_curve_pairing_map`, modelled as opaque byte functions with frame theorems (no new axiom), and toly's removal
+  of `bv_decide` (`323d5da`, with the rest of its port), so no declaration in lean-svm rests on `bv_decide`'s
+  native-evaluation axioms (lean.directory's audit checks every declaration we import).
 * Lean 4.36.0 through [elan](https://github.com/leanprover/elan).
 * Verifier: Groth16 over **BLS12-381** through Solana's curve syscalls (SIMD-0388); checked end to end by a small
   Lean program on the Solana Foundation's test vector (`Smoke/Groth16.lean`, ~74.7k CU), and on a real proof of our
