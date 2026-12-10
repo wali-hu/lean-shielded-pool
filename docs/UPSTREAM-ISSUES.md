@@ -25,6 +25,41 @@ The post-fix build (`build/pool.so` sha256 `f5de99c1…bd19`, 41,232 bytes, `.te
 heap scratch is addressed by 64-bit constants, `lddw`, where the stack scratch used frame offsets) has **not** been
 run; it is larger than the build above, so the same memory limit is expected.
 
+### The pool's bytecode proof: numbers so far and the machine it needs (estimate, 2026-12-10)
+
+`scripts/prove-pool-bytecode.sh [REV] [WORKDIR]` reproduces the run from a clean clone and writes the wall time and
+peak memory of every stage (`build-lib`, `compile`, `spec-gen`, `proof-gen`, `built-def`, `refine`, `axioms`) to
+`logs/summary.txt`. It has not been run on the current build; nothing below comes from such a run.
+
+Measured so far (one Lean thread throughout):
+
+| Build | sBPF instructions | `Proof.Built.*` (the build as a Lean definition) | `refine_auto` | Peak memory |
+|---|---|---|---|---|
+| vault (`2ef29bc7…716b`) | 218 | 31 s | 159 s, PROVEN | 2.44 GB for the whole run, compiler build included |
+| pool, pre-fix (`54aeac6d…9767`) | 3,849 (8,683-line definition) | **not finished** after 50 min 26 s | not reached | 4.30 GB of 5 GB when it was stopped |
+| pool now (`3ce32e36…9b3d`, commit `e9e9e02`) | 4,047 (`.text` 41,024 bytes = 5,128 slots; ELF 41,360 bytes) | not run | not run | — |
+
+Where the pool's instructions are: a build of the same entrypoint with the Groth16 verifier replaced by a one-byte
+stub has 656 instructions (5,944 bytes). So the deposit and withdraw handlers and the routing are 656 instructions;
+the verifier (input checks, byte reversal, the public-input sum, the pairing call) is the other 3,391, 84%.
+
+Estimate (an extrapolation from two points, one of them unfinished; not a measurement):
+
+* **Time.** The definition stage took 31 s for 218 instructions and more than 3,026 s for 3,849: at least 97× the time
+  for 17.7× the instructions, so it grows faster than linearly (at least about n^1.6). Continuing that curve to 4,047
+  instructions gives at least about 1 hour for this stage. `refine_auto` over 4,047 instructions, with the verifier's
+  loops, is unmeasured. A budget of **12 to 24 hours** of one fast core for the whole run is a guess, not a bound.
+* **Memory.** Lean was at 4.30 GB, still rising, after 50 minutes of the definition stage alone. Peak memory is not
+  known, only that it is above 4.3 GB. Ask for **64 GB of RAM** (32 GB at the least). Elaborating one definition
+  uses one thread, so extra cores help only the other stages: 4 to 8 cores are enough.
+* **What it would show.** With lsk v0.2.0, even a large machine would produce `bytecode: NOT PROVEN`. It fails at the
+  latest where withdraw calls `sol_curve_group_op` / `sol_curve_pairing_map`: lsk's sBPF model faults there (the
+  draft issue below). Such a run measures how far lsk's check scales (definition stage, then `refine_auto` up to the
+  first curve call). It is not a proof. A proof needs the two syscalls in lsk's model first, then this machine.
+* **Cheaper intermediate step.** The 656-instruction part (handlers and routing, verifier stubbed) is 3× the vault.
+  By the same curve, it fits a 5 to 8 GB machine in minutes to an hour. It would be a proof about a program that is
+  not the deployed one. It shows only that lsk handles the handlers' loops (the slot scans, the 32-byte copy).
+
 ### 2026-12-08: vault, PROVEN
 
 Run with `scripts/prove-bytecode.sh vault Vault.Program Vault`: the bytecode half of `lsk prove` (v0.2.0's

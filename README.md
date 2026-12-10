@@ -120,6 +120,8 @@ scripts/test-pool.sh             # pool rules PR1–PR9 on a fresh solana-test-v
 lake exe lean-svm build Smoke.Groth16 Smoke.Groth16.entrypoint -o build/groth16_smoke.so
 lake exe lean-svm build Smoke.Withdraw Smoke.Withdraw.entrypoint -o build/withdraw_smoke.so
 scripts/test-smoke.sh            # Foundation vector + a real withdraw proof, through the forked syscalls, on the validator
+scripts/prove-pool-bytecode.sh v0.2.0   # the pool's bytecode proof attempt from a clean clone, timed per stage: needs a
+                                          # large machine and, to succeed, lsk support for the curve syscalls (docs/UPSTREAM-ISSUES.md)
 ```
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), on every push and pull request to `main`: `lake build`,
