@@ -7,7 +7,7 @@
 # Not run in CI, and not on a 5 GB machine: there the definition alone did not elaborate in 50 minutes (Lean at
 # 4.30 GB). Measured numbers and the machine-size estimate: docs/UPSTREAM-ISSUES.md. Expected result with lsk v0.2.0,
 # however large the machine: NOT PROVEN at the latest where the program calls sol_curve_group_op /
-# sol_curve_pairing_map, which lsk's sBPF model does not have (the draft issue in the same file).
+# sol_curve_pairing_map, which lsk's sBPF model does not have (MidTermDev/lean-solana-kit#4).
 #
 # Usage: scripts/prove-pool-bytecode.sh [REV] [WORKDIR]
 #   REV      commit or tag of github.com/wali-hu/lean-shielded-pool (default: main)

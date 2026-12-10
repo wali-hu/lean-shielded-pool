@@ -4,7 +4,7 @@ Every `lsk prove` run on our code is recorded here (owner rule 4). For each `NOT
 exit path or program counter, the blocking construct, time and memory, and the exact output. Entries are drafts;
 the owner decides what to file upstream (MidTermDev/lean-solana-kit or aeyakovenko/lean-svm).
 
-| Date | Program | Result | Where | Blocking construct | Time / memory | Draft issue |
+| Date | Program | Result | Where | Blocking construct | Time / memory | Issue |
 |---|---|---|---|---|---|---|
 | 2026-12-08 | vault (`Vault.Program`, `build/vault.so` sha256 `2ef29bc7…716b`, 218 sBPF v3 instructions) | **PROVEN** | — | none | check 159 s (`Proof.vault`) + 31 s (`Proof.Built.vault`); 10 min 8 s for the whole run incl. building the lean-svm compiler; peak 2.44 GB; one Lean thread (`LEAN_NUM_THREADS=1`) | — |
 | 2026-12-09 | pool, **pre-fix build** (`Pool.Program`, `build/pool.so` sha256 `54aeac6d…9767`, 31,128 bytes, 3,849 sBPF v3 instructions, verifier scratch still on the stack) | **NOT PROVEN (memory)**, stopped by the owner | `lake build Proof.Built.pool` (Lean checking the build-as-Lean definition, 8,683 lines), before `refine_auto` ran | none reached; the run did not get past elaborating the build | stopped at 50 min 26 s; Lean at 4.30 GB of the machine's 5 GB (3.78 GB when stopped); one Lean thread | — |
@@ -18,7 +18,7 @@ elaborating `Proof.Built.pool`, the build as a Lean definition, with Lean's memo
 The owner stopped it at about 50 minutes because the build it checks is stale (pre-fix); it is not rerun in this
 step. So: **NOT PROVEN (memory)**: on a 5 GB machine, lsk's bytecode check did not get past loading a 3,849-instruction
 program (the vault's 218 instructions took 31 s for the same stage). `refine_auto` never ran, so whether it would
-also stop at the curve syscalls (the draft issue above) is not observed. No generated `Proof/*pool*` file is
+also stop at the curve syscalls (lean-solana-kit#4, below) is not observed. No generated `Proof/*pool*` file is
 committed.
 
 The post-fix build (`build/pool.so` sha256 `f5de99c1…bd19`, 41,232 bytes, `.text` 40,896 bytes = 5,112 eight-byte slots: the verifier's
@@ -54,7 +54,7 @@ Estimate (an extrapolation from two points, one of them unfinished; not a measur
   uses one thread, so extra cores help only the other stages: 4 to 8 cores are enough.
 * **What it would show.** With lsk v0.2.0, even a large machine would produce `bytecode: NOT PROVEN`. It fails at the
   latest where withdraw calls `sol_curve_group_op` / `sol_curve_pairing_map`: lsk's sBPF model faults there (the
-  draft issue below). Such a run measures how far lsk's check scales (definition stage, then `refine_auto` up to the
+  issue lean-solana-kit#4, below). Such a run measures how far lsk's check scales (definition stage, then `refine_auto` up to the
   first curve call). It is not a proof. A proof needs the two syscalls in lsk's model first, then this machine.
 * **Cheaper intermediate step.** The 656-instruction part (handlers and routing, verifier stubbed) is 3× the vault.
   By the same curve, it fits a 5 to 8 GB machine in minutes to an hour. It would be a proof about a program that is
@@ -110,7 +110,9 @@ check in withdraw). Limits, as lsk states them: the sBPF semantics are tested ag
 no compute meter; no memory faults modelled. The source's own theorems (V1–V3) are checked separately by
 `#print axioms` (same three axioms).
 
-### Draft (not filed): MidTermDev/lean-solana-kit — the sBPF model does not model the BLS12-381 curve syscalls
+### Filed (2026-12-10): MidTermDev/lean-solana-kit#4 — the sBPF model does not model the BLS12-381 curve syscalls
+
+Filed as https://github.com/MidTermDev/lean-solana-kit/issues/4 with the title and body below and the update's three points, plus a link back to this file for the runs it refers to. The text below is what was filed.
 
 **Title:** `Spec/Sbpf.lean`: add `sol_curve_group_op` and `sol_curve_pairing_map` (SIMD-0388) to `syscall`
 
@@ -143,7 +145,7 @@ Expected from reading lsk v0.2.0 (to be confirmed; the 2026-12-09 run above did 
 * Pool withdraw: the BLS12-381 syscalls (`sol_curve_group_op`, `sol_curve_pairing_map`) are not in lsk's sBPF model.
 * Pool: loops over commitment/nullifier slots, unless unrolled.
 
-**Update to the draft (2026-12-10, still not filed).** Three things to add if it is filed:
+**Update (2026-12-10), filed with the issue:**
 
 * **Scale.** The pool's current build has 4,047 sBPF instructions, 3,391 of them the verifier (see "numbers so far"
   above). On 5 GB, lsk's check did not get past elaborating the build as a Lean definition. So, besides the two
