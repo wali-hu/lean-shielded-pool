@@ -29,7 +29,8 @@ Errors (custom): 2 an input not below r, 3 a curve syscall failed, 4 proof rejec
 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw, 10 a verifier
 input outside the input region (never for loader-placed accounts and instruction data: `guard_of_layout`), 11 after a
 withdrawal the pool holds less than `rentPool + denom × (deposits − withdrawals)` lamports (PR9; unreachable from a
-pool created rent-exempt, a guard against bugs below the Lean source).
+pool created with at least `rentPool` while the cluster's rent minimum is `≥ rentPool`, tested, not proven; a guard
+against some bugs below the Lean source).
 Built-in: `IllegalOwner` (pool not owned by the program), `InvalidAccountData` (pool size, an account not writable, a
 duplicate account), `MissingRequiredSignature` (depositor), `IncorrectProgramId` (System program),
 `InvalidInstructionData`.
