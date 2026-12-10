@@ -1,11 +1,12 @@
-// PR1–PR8 (docs/SPEC.md §4.6) against solana-test-validator: the shielded pool program (build/pool.so) with real
+// PR1–PR9 (docs/SPEC.md §4.6) against solana-test-validator: the shielded pool program (build/pool.so) with real
 // Groth16 proofs from circuit/ (`circuit/target/release/pool`, fresh OsRng blinding on every proof). No mocks.
 // Run through scripts/test-pool.sh, which starts the validator with two copies of build/pool.so: POOL_ID (the
 // program under test) and OTHER_ID (a different program, for pools it does not own).
 // Keypairs and note secrets are generated in memory; none is written to disk.
 //
 // Errors (custom): 2 an input not below r, 3 a curve syscall failed, 4 proof rejected, 5 zero commitment,
-// 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw.
+// 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw,
+// 10 a verifier input outside the input region, 11 the pool below rentPool + denom × (deposits − withdrawals).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -409,4 +410,48 @@ test('PR8 must fail: accounts in the wrong order', async () => {
     assert.deepEqual(await send([rawIx([wd.keys[1], wd.keys[0]], wd.data)], []), ixErr('IllegalOwner')));
   await ok([rawIx(dep.keys, dep.data)], [dep.d]);
   await ok([rawIx(wd.keys, wd.data)], []);
+});
+
+// ---- PR9: solvency at the end of withdraw ----
+const RENT_POOL = 4_565_760;   // the program's rentPool: (128 + 528) × 6,960
+const [UNDER, ...UNDER_SECRETS] = (process.env.UNDERFUNDED ?? '').split(' ');
+async function underfundedNote(k: number): Promise<Note> {
+  const secret = UNDER_SECRETS[k];
+  const [com, nf] = execFileSync(PROVER, ['note', secret]).toString().trim().split(' ');
+  return { secret, com: Buffer.from(com, 'hex'), nf: Buffer.from(nf, 'hex') };
+}
+
+test('PR9: the program\'s rentPool is the cluster\'s rent-exempt minimum for 528 bytes', async () => {
+  assert.equal(await c.getMinimumBalanceForRentExemption(SIZE), RENT_POOL);
+});
+
+test('PR9 must succeed: after a withdrawal the pool holds exactly rentPool + denom × (dc − wc)', async () => {
+  const notes = [note(), note(), note()];
+  const pool = await poolWith(notes);
+  for (const n of notes.slice(0, 2)) {
+    const r = Keypair.generate().publicKey;
+    await ok([withdrawIx(pool, r, n.nf, await prove(pool, n, r))], []);
+    const d = await decode(pool);
+    assert.equal(await bal(pool), RENT_POOL + DENOM * (d.dc - d.wc));
+  }
+});
+
+test('PR9 must fail: a pool preloaded 1 lamport short fails with 11, changes nothing; topped up, it withdraws',
+    async () => {
+  const pool = new PublicKey(UNDER);
+  const info = (await c.getAccountInfo(pool))!;
+  assert.ok(info.owner.equals(POOL));
+  assert.equal(info.lamports, RENT_POOL + 2 * DENOM - 1);
+  const n = await underfundedNote(0);
+  const r = Keypair.generate().publicKey;
+  await fund(r, SOL);
+  const proof = await prove(pool, n, r);
+  await unchanged([pool, r], async () =>
+    assert.deepEqual(await send([withdrawIx(pool, r, n.nf, proof)], []), custom(11)));
+  await ok([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pool, lamports: 1 })], []);
+  const [bp, br] = [await bal(pool), await bal(r)];
+  await ok([withdrawIx(pool, r, n.nf, proof)], []);
+  assert.equal(await bal(pool), bp - DENOM);
+  assert.equal(await bal(r), br + DENOM);
+  assert.equal(await bal(pool), RENT_POOL + DENOM);
 });
