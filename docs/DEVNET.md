@@ -140,10 +140,11 @@ the deployed programs (it refuses any cluster but devnet):
 | upgrade authority (not frozen) | `Cm48nXA5fuhQFNhnHm3TyutbjvRD6WeyZ57jg4R3aZkg` | same |
 | `solana-verify get-program-hash` | `2afc359f…a78a` = §2 | `f190d5b6…a494` = §2 |
 | verified-build upload (`verify-from-repo`, slot) | [`27Vo6ZMF…`](https://explorer.solana.com/tx/27Vo6ZMFbBxsRLkcCrT7R1sUd3BWgskJDEvYm8SN5cTUz1G6kunqC6hHJgpdCC6UkPfAyGtUyuSDqao1LSqGFWmZ?cluster=devnet) (531594376) | [`34Arze58…`](https://explorer.solana.com/tx/34Arze585fg5KDTUbEHEXMD4MkY9ue7SXitVn6Uc6dBEKju2f9Z2EyKFcvBvoW3ZsqyWYqfQjuZZhXsby7kFAHhC?cluster=devnet) (531596206) |
-| remote verification (OtterSec) | pending: OtterSec devnet verifier returned 503/504 on 2026-12-10 | pending: OtterSec devnet verifier returned 503/504 on 2026-12-10 |
+| remote verification (OtterSec) | verified 2026-12-10 16:16 UTC, commit `e5773aa` ([status](https://verify-devnet.osec.io/status/C4PWbJmj9SDTrJDoGzeezrEE8GaNeYFEmrU9hgrhT5zu), [job](https://verify-devnet.osec.io/job/8b5938d0-c5b7-4c68-ad47-8f9ae9801a24)) | verified 2026-12-10 16:20 UTC, commit `e5773aa` ([status](https://verify-devnet.osec.io/status/4KZ9ExNF1ghGc8r6BUQQBgog26ESfZRQFAr9uLWte3Uk), [job](https://verify-devnet.osec.io/job/c6d74625-f0ca-46f8-b5cb-a4df0df04937)) |
 
 `verify-from-repo` rebuilt each program from `e5773aa` in the pinned image; for both, the hash of the rebuild equalled
-the on-chain hash before the upload was confirmed. The deployer is a fresh devnet-only key; no other key was used.
+the on-chain hash before the upload was confirmed. OtterSec's devnet verifier rebuilt both from the same commit
+and reports the same hashes (`is_verified: true`); a first submission the same day got 503/504 from the service. The deployer is a fresh devnet-only key; no other key was used.
 
 Smoke run (`node tests/devnet-smoke.ts`, all checks passed, including S0 for both programs; the pool account was
 created at the cluster minimum, 1,689,200 lamports; the payer spent 7,201,200 lamports):
