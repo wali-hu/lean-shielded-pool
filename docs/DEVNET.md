@@ -131,7 +131,42 @@ the deployed programs (it refuses any cluster but devnet):
 
 `scripts/test-devnet-smoke.sh` runs the same script against a fresh local validator, with a throwaway key.
 
-The results of the devnet run are added here after the deploy (§3).
+### Devnet run (2026-12-10, devnet 4.5.0-rc.1, epoch 1230, tag v0.2.1 = `e5773aa`)
+
+| | vault | pool |
+|---|---|---|
+| program ID | [`C4PWbJmj9SDTrJDoGzeezrEE8GaNeYFEmrU9hgrhT5zu`](https://explorer.solana.com/address/C4PWbJmj9SDTrJDoGzeezrEE8GaNeYFEmrU9hgrhT5zu?cluster=devnet) | [`4KZ9ExNF1ghGc8r6BUQQBgog26ESfZRQFAr9uLWte3Uk`](https://explorer.solana.com/address/4KZ9ExNF1ghGc8r6BUQQBgog26ESfZRQFAr9uLWte3Uk?cluster=devnet) |
+| deploy (slot) | [`5431kF6h…`](https://explorer.solana.com/tx/5431kF6h5p6FEZXsspFsED7fsJQsjUMXgw5jDtu79ufLyKtjh4gUyffXKDZedS81Ydszcm7DGyX3TCGXqpmJK7A9?cluster=devnet) (531591509) | [`q3Phkeqq…`](https://explorer.solana.com/tx/q3Phkeqq55M5eAcyWVztdui6sVEPC2MWQrJxGGBx6ZbADkWwezYFDj6kZZ1uuRMJ4LkHF5KU8LexmZ7nQoynG7F?cluster=devnet) (531591571) |
+| upgrade authority (not frozen) | `Cm48nXA5fuhQFNhnHm3TyutbjvRD6WeyZ57jg4R3aZkg` | same |
+| `solana-verify get-program-hash` | `2afc359f…a78a` = §2 | `f190d5b6…a494` = §2 |
+| verified-build upload (`verify-from-repo`, slot) | [`27Vo6ZMF…`](https://explorer.solana.com/tx/27Vo6ZMFbBxsRLkcCrT7R1sUd3BWgskJDEvYm8SN5cTUz1G6kunqC6hHJgpdCC6UkPfAyGtUyuSDqao1LSqGFWmZ?cluster=devnet) (531594376) | [`34Arze58…`](https://explorer.solana.com/tx/34Arze585fg5KDTUbEHEXMD4MkY9ue7SXitVn6Uc6dBEKju2f9Z2EyKFcvBvoW3ZsqyWYqfQjuZZhXsby7kFAHhC?cluster=devnet) (531596206) |
+| remote verification (OtterSec) | pending: OtterSec devnet verifier returned 503/504 on 2026-12-10 | pending: OtterSec devnet verifier returned 503/504 on 2026-12-10 |
+
+`verify-from-repo` rebuilt each program from `e5773aa` in the pinned image; for both, the hash of the rebuild equalled
+the on-chain hash before the upload was confirmed. The deployer is a fresh devnet-only key; no other key was used.
+
+Smoke run (`node tests/devnet-smoke.ts`, all checks passed, including S0 for both programs; the pool account was
+created at the cluster minimum, 1,689,200 lamports; the payer spent 7,201,200 lamports):
+
+| step | what | result | CU | transaction |
+|---|---|---|---:|---|
+| S1 | create 32-byte account owned by C4PWbJmj… | ok | 150 | [`2P5EzkkJ…`](https://explorer.solana.com/tx/2P5EzkkJZnsA7W8TxJzwuxretXJAyhUyAwcpGLkqU4RYpDdmuBEdM9fDkp7VFWdrnxT3YLRZAmSFo3AtF8Dgxet5?cluster=devnet) |
+| S1 | vault init | ok | 72 | [`iU8prFQa…`](https://explorer.solana.com/tx/iU8prFQaXiHFm417NJPnp4BCLMmqU2VCJKoAQKSJKH9KESvmVjQMmHz9WGvdGUabfdf8cPmoP5qKeHkm871EDpq?cluster=devnet) |
+| S1 | fund the owner key (so it can be written to) | ok | 150 | [`wZyd175K…`](https://explorer.solana.com/tx/wZyd175KB7YNBw8Tw3tiL8TtmjxtQFX8kRA3mp1mXCQbtXvq3LZroGUj7tseNFPD53GjBS8zv87anoZukWfTY76?cluster=devnet) |
+| S1 | vault withdraw 0.005 SOL by the owner | ok | 86 | [`AVQ1g32v…`](https://explorer.solana.com/tx/AVQ1g32vjvTh1FhQuDZTkm4ExnJVoHXm1sWYt3PoTo9MkMy51wPnrZzuH8FjKHWTo8AjUJBFYvbrNdu5eugAVst?cluster=devnet) |
+| S2 | vault withdraw signed by another key (must fail) | `{"InstructionError":[0,{"Custom":1}]}` | 69 | [`3P7t7wfE…`](https://explorer.solana.com/tx/3P7t7wfESzUyBxAd9iXy25cuuiqwvvj93wwUf4HqtFzweivk6xTDaNAcUuuCqSeXy6mS9qvzVeGLrwmZnXdD5HJN?cluster=devnet) |
+| S3 | create 528-byte account owned by 4KZ9ExNF… | ok | 150 | [`2HgvP2Bu…`](https://explorer.solana.com/tx/2HgvP2BuKAeMhEPFoHEZdMEmutLrCH4GqYsaRa3Yupw22DEUsiyg72ryu2DjEwxyPp4NA9fWLEwtZVQ6oawJHqHM?cluster=devnet) |
+| S3 | pool deposit | ok | 1,458 | [`3BRD8TUe…`](https://explorer.solana.com/tx/3BRD8TUeBmDLGDMxgPoQqNSgfBqiNYj2ZNZXWnFTrrXKD1RQq8x4pynbMgFSLAFn9dwtYYpuj14FAgaUmSxY6MSo?cluster=devnet) |
+| S3 | pool deposit (2nd note) | ok | 1,474 | [`64A98LSa…`](https://explorer.solana.com/tx/64A98LSaPNHzqTrqGF4dKedfxSeySvuyq3Dn1taDaacvv26pT9F1NUcdkUdPf2FsvweQfiFyvBMojiVdkgxkRgVh?cluster=devnet) |
+| S4 | pool withdraw with a fresh proof | ok | 124,412 | [`4r7Kwdvj…`](https://explorer.solana.com/tx/4r7KwdvjMfMnF6pYFq6UbYHn9JLPL8V2ijgzvpCz5gsnjYDavZEyCgv8HWJZTmJWcrSX1C1Df7BR2Qc2kKEVUpZN?cluster=devnet) |
+| S5 | the same withdrawal again (must fail) | `{"InstructionError":[1,{"Custom":8}]}` | 261 | [`3CseKVHb…`](https://explorer.solana.com/tx/3CseKVHbe5saCHdTQCUU93son4T6pMqB9awjVZiRvUrKp9VMiMbUcuE4ZS1zMoFgi1Gpw97wPKn7Wb3ce24vmajE?cluster=devnet) |
+| S4 | pool withdraw of the 2nd note | ok | 124,428 | [`31eKYUyd…`](https://explorer.solana.com/tx/31eKYUydWWkENjhEChhzUS5WaQKpMfD1toqDnJwdzeQCpqvi1EQwLv2fUzkyy5DdRS1SoQFJco8TFBz12N8KMVpL?cluster=devnet) |
+| end | return 6000000 lamports to the payer | ok | 150 | [`5cy9G1si…`](https://explorer.solana.com/tx/5cy9G1siKqdz4iXG36SQ6jKfLtkJvUMir6CPsSEVKsJ5NGYw7a8UkQBZrEDb2wkFKsGPDbpBHoCA2P7RDHzgMSL5?cluster=devnet) |
+| end | return 200000000 lamports to the payer | ok | 150 | [`5AVGMVJE…`](https://explorer.solana.com/tx/5AVGMVJEtGtfAQurFPms5j42jgfXWg9QyXe5JvUrtU1inCik1u8mkAcuPW2jkf8VmzCyQYV3QvoECNe4MgPtRK1Q?cluster=devnet) |
+
+The CU column is per transaction. Each pool withdrawal also carries a compute-budget instruction (150 CU), so the
+first withdrawal's program cost is 124,262 CU, as on the local validator; the second (another proof, index and
+count) 124,278 CU.
 
 ## 6. Listing on Lean Proofs (proofs.leanclient.app)
 
