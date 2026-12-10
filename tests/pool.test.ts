@@ -6,7 +6,7 @@
 //
 // Errors (custom): 2 an input not below r, 3 a curve syscall failed, 4 proof rejected, 5 zero commitment,
 // 6 commitment already stored, 7 pool full, 8 nullifier already spent, 9 no deposit left to withdraw,
-// 10 a verifier input outside the input region, 11 the pool below rentPool + denom × (deposits − withdrawals).
+// 10 a verifier input outside the input region, 11 the pool below denom × (deposits − withdrawals) after paying out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -413,36 +413,36 @@ test('PR8 must fail: accounts in the wrong order', async () => {
 });
 
 // ---- PR9: solvency at the end of withdraw ----
-const RENT_POOL = 4_565_760;   // the program's rentPool: (128 + 528) × 6,960
-const [UNDER, ...UNDER_SECRETS] = (process.env.UNDERFUNDED ?? '').split(' ');
-async function underfundedNote(k: number): Promise<Note> {
-  const secret = UNDER_SECRETS[k];
-  const [com, nf] = execFileSync(PROVER, ['note', secret]).toString().trim().split(' ');
-  return { secret, com: Buffer.from(com, 'hex'), nf: Buffer.from(nf, 'hex') };
-}
+// After paying out, withdraw requires withdrawCount ≤ depositCount ≤ 8 and lamports ≥ denom × (depositCount −
+// withdrawCount), else error 11. Rent is not part of the check: the runtime enforces rent-exemption itself.
+const LOW_RENT_528 = 1_689_200;   // today's mainnet/devnet rent-exempt minimum for 528 bytes (2,575 lamports a byte)
+const preloaded = (env: string | undefined) => {
+  const [pool, ...secrets] = (env ?? '').split(' ');
+  return { pool: new PublicKey(pool), notes: secrets.map((secret): Note => {
+    const [com, nf] = execFileSync(PROVER, ['note', secret]).toString().trim().split(' ');
+    return { secret, com: Buffer.from(com, 'hex'), nf: Buffer.from(nf, 'hex') };
+  }) };
+};
 
-test('PR9: the program\'s rentPool is the cluster\'s rent-exempt minimum for 528 bytes', async () => {
-  assert.equal(await c.getMinimumBalanceForRentExemption(SIZE), RENT_POOL);
-});
-
-test('PR9 must succeed: after a withdrawal the pool holds exactly rentPool + denom × (dc − wc)', async () => {
+test('PR9 must succeed: after each withdrawal the pool holds exactly what it was created with + denom × (dc − wc)',
+    async () => {
   const notes = [note(), note(), note()];
   const pool = await poolWith(notes);
+  const created = await c.getMinimumBalanceForRentExemption(SIZE);   // newPool funds exactly this
   for (const n of notes.slice(0, 2)) {
     const r = Keypair.generate().publicKey;
     await ok([withdrawIx(pool, r, n.nf, await prove(pool, n, r))], []);
     const d = await decode(pool);
-    assert.equal(await bal(pool), RENT_POOL + DENOM * (d.dc - d.wc));
+    assert.equal(await bal(pool), created + DENOM * (d.dc - d.wc));
   }
 });
 
-test('PR9 must fail: a pool preloaded 1 lamport short fails with 11, changes nothing; topped up, it withdraws',
-    async () => {
-  const pool = new PublicKey(UNDER);
+test('PR9 must fail: a pool preloaded 1 lamport short of denom × outstanding fails with 11, changes nothing; ' +
+    'topped up by 1 lamport, it withdraws', async () => {
+  const { pool, notes: [n] } = preloaded(process.env.UNDERFUNDED);
   const info = (await c.getAccountInfo(pool))!;
   assert.ok(info.owner.equals(POOL));
-  assert.equal(info.lamports, RENT_POOL + 2 * DENOM - 1);
-  const n = await underfundedNote(0);
+  assert.equal(info.lamports, 2 * DENOM - 1);
   const r = Keypair.generate().publicKey;
   await fund(r, SOL);
   const proof = await prove(pool, n, r);
@@ -453,5 +453,22 @@ test('PR9 must fail: a pool preloaded 1 lamport short fails with 11, changes not
   await ok([withdrawIx(pool, r, n.nf, proof)], []);
   assert.equal(await bal(pool), bp - DENOM);
   assert.equal(await bal(r), br + DENOM);
-  assert.equal(await bal(pool), RENT_POOL + DENOM);
+  assert.equal(await bal(pool), DENOM);                            // exactly denom × the 1 note still outstanding
+});
+
+test('PR9 must succeed: a pool holding today\'s mainnet/devnet rent minimum (1,689,200) + denom × outstanding withdraws',
+    async () => {
+  // This validator's own minimum is higher (6,960 lamports a byte), so only one of the two notes is withdrawn here:
+  // the second would leave the account below this validator's rent minimum, which the runtime refuses, not the
+  // program. On devnet, tests/devnet-smoke.ts (S6) creates a pool at the cluster's minimum and withdraws every note.
+  const { pool, notes: [n] } = preloaded(process.env.LOWRENT);
+  const info = (await c.getAccountInfo(pool))!;
+  assert.ok(info.owner.equals(POOL));
+  assert.equal(info.lamports, LOW_RENT_528 + 2 * DENOM);
+  const r = Keypair.generate().publicKey;
+  const bp = await bal(pool);
+  await ok([withdrawIx(pool, r, n.nf, await prove(pool, n, r))], []);
+  assert.equal(await bal(pool), bp - DENOM);
+  assert.equal(await bal(r), DENOM);
+  assert.equal(await bal(pool), LOW_RENT_528 + DENOM);
 });

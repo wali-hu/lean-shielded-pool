@@ -77,16 +77,16 @@ to refine its Lean source by lean-solana-kit's `refine_auto` (`Proof/vault.lean`
 * **Not proven:** that `pool.so` refines its Lean source (on a 5 GB machine the bytecode check did not finish loading
   the build, and lsk's sBPF model lacks the curve syscalls; see [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md));
   privacy/anonymity, and zero knowledge (only its hygiene is tested: ZK1–ZK3); "only the depositor can withdraw their
-  note"; liveness; compute limits (tested: PR7; cu-bound's analysis plus Agave's curve prices: a withdrawal ≤ 125,364
-  CU, measured 124,263); that lean-svm's parser finds the accounts where the loader puts them (the entrypoint's
-  routing to the handlers is proven, `Pool/Dispatch.lean`; malformed instructions are tested, PR8); the circuit
-  (tested: CR0–CR8).
-* **Defence in depth (tested, PR9):** after paying out, withdraw checks on-chain that the pool still holds
-  `rentPool + denom × (deposits − withdrawals)` lamports (error 11). `rentPool` (4,565,760, the rent-exempt minimum for
-  528 bytes today) is hard-coded, because lean-svm cannot read the Rent sysvar. If Solana lowers rent (SIMD-0437, an
-  idea today), a pool funded at the new minimum must be topped up before it can pay out. R and the history corollary
-  are proven for the program with this check. That it never fires for a pool created rent-exempt and changed only by
-  the program follows from the exact amounts (PR6); that is tested, not proven.
+  note"; liveness; compute limits (tested: PR7; cu-bound's analysis plus Agave's curve prices: a withdrawal of
+  v0.2.0's build ≤ 125,364 CU, measured 124,263; v0.2.1's measured 124,262); that lean-svm's parser finds the
+  accounts where the loader puts them (the entrypoint's routing to the handlers is proven, `Pool/Dispatch.lean`;
+  malformed instructions are tested, PR8); the circuit (tested: CR0–CR8).
+* **Defence in depth (tested, PR9):** after paying out, withdraw checks on-chain that the pool still holds at least
+  `denom × (deposits − withdrawals)` lamports (error 11). Rent is left to the runtime, which enforces rent-exemption
+  itself: up to v0.2.0 the check also included a hard-coded rent minimum, which Solana's lower rent (SIMD-0437 stage
+  3, active on mainnet since epoch 1110) had made too high. R and the history corollary are proven for the program
+  with this check. That it never fires for a pool changed only by the program follows from the exact amounts (PR6);
+  that is tested, not proven.
 
 P1–P4, V1–V3 and R each come with a concrete example satisfying their hypotheses and a deliberately buggy version
 of the rules for which they are proven **false**, so none of them can be true by saying nothing. The history
