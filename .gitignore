@@ -21,3 +21,4 @@ node_modules/
 
 # Rust (circuit/; versions pinned by circuit/Cargo.lock)
 circuit/target/
+docs/drafts/
