@@ -359,6 +359,13 @@ bytes in the low half of the scalar, as the Foundation's `address_halves`). Witn
 * Compute limits (tested: PR7), and bytecode equivalence for the pool: **NOT PROVEN** (on a 5 GB machine the check
   did not finish loading the build: stopped at 50 min with Lean at 4.3 GB; and lsk's sBPF model has no curve
   syscalls, so it cannot succeed as is; docs/UPSTREAM-ISSUES.md).
+* **Rent risk of the solvency check (PR9; owner decision 2026-12-10: keep `rentPool` hard-coded).** `rentPool` =
+  4,565,760 is today's rent-exempt minimum for 528 bytes (6,960 lamports per byte). Our lean-svm cannot read the
+  Rent sysvar. If the cluster's minimum falls below `rentPool` (SIMD-0437, status "Idea" on 2026-12-10, would lower
+  `lamports_per_byte` in steps to 696), a pool created at the new minimum fails every withdrawal with error 11 until
+  someone tops it up by the difference, which anyone can do with a System transfer. Funds are not lost, but
+  withdrawals are blocked until then. If the minimum rises above `rentPool`, the check is weaker than the
+  runtime's, which still applies. That the check never fires for an honest pool is tested, not proven.
 
 ### 5.1 Future work, not built
 
